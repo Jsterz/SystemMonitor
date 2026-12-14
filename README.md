@@ -10,14 +10,6 @@
 
 An always-on-top HUD for PC gaming. Shows CPU, GPU, RAM, temperatures and FPS over your game, and lives in the system tray.
 
-## Quick start
-
-1. `dotnet build -c Release`
-2. Run `bin\Release\SystemMonitor.exe`. It is self-contained, so copy it anywhere.
-3. Right-click the tray icon, then **Open SystemMonitor** to change settings.
-
-> Close the app before a Release rebuild. Windows locks the .exe while it is open.
-
 ## What you see
 
 ![Overlay preview](Assets/overlay-preview.png)
