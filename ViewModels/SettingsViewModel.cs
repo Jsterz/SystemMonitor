@@ -1,0 +1,1192 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Media;
+using SystemMonitor.Models;
+using SystemMonitor.Services;
+
+namespace SystemMonitor.ViewModels;
+
+public sealed class SettingsViewModel : ObservableObject
+{
+  private MonitorOption? _selectedMonitor;
+  private MonitorOption? _selectedDataMonitor;
+  private CornerOption _selectedCorner;
+  private CornerOption _customCorner;
+  private int _customX = -1;
+  private int _customY = -1;
+  private bool _customPositionSet;
+
+  // Carried through ToSettings so unrelated UI edits do not reset a saved
+  // polling interval; the public property above is the UI entry point.
+  private int _updateIntervalMs = 1000;
+  private double _opacityPercent = 100;
+  private int _scalePercent = 100;
+  private bool _showOverlayOnStart = true;
+  private bool _hideOverlayOnHover = true;
+  private int _hideOverlayFadeAwayMs;
+  private int _hideOverlayReappearDelayMs;
+  private bool _startWithWindows;
+  private bool _startMinimized;
+  private bool _minimizeOnClose;
+  private uint _hotkeyModifiers = HotkeyDefaults.Modifiers;
+  private uint _hotkeyVirtualKey = HotkeyDefaults.VirtualKey;
+  private uint _monitorHotkeyModifiers = HotkeyDefaults.MonitorSwitchModifiers;
+  private uint _monitorHotkeyVirtualKey = HotkeyDefaults.MonitorSwitchVirtualKey;
+  private uint _positionHotkeyModifiers = HotkeyDefaults.PositionSwitchModifiers;
+  private uint _positionHotkeyVirtualKey = HotkeyDefaults.PositionSwitchVirtualKey;
+
+  // Device names the dropdowns should reconcile against: set from the
+  // authoritative settings on load/restore, and kept in sync by the
+  // selection setters so a refresh (or the async cold-start fill) can
+  // recover the intended screen when the bound selection is temporarily
+  // null because the monitor list had not been enumerated yet.
+  private string _requestedMonitorDeviceName = string.Empty;
+  private string _requestedDataMonitorDeviceName = string.Empty;
+
+  private string? _errorMessage;
+  private string _hardwareStatus = "Starting hardware sensors…";
+  private string _fpsStatus = "Starting FPS capture…";
+  private string _cpuLiveText = "CPU  --";
+  private string _gpuLiveText = "GPU  --";
+  private string _ramLiveText = "RAM  --";
+  private string _fpsLiveText = "FPS  --";
+  private string _targetLiveText = "--";
+  private OverlayColors _colors = new();
+  private OverlayColorOption? _selectedColorOption;
+  private bool _suppressColorUpdates;
+  private bool _refreshingMonitors;
+  private int _applySuspensionCount;
+  private bool _isApplyingStartupSetting;
+
+  /// <summary>
+  /// Entries for the update-interval dropdown: the five presets plus,
+  /// when the live value is not one of them (e.g. a hand-edited settings
+  /// file), an entry for that value so the active interval is always
+  /// visible and re-selectable.
+  /// </summary>
+  public IReadOnlyList<UpdateIntervalOption> UpdateIntervalOptions
+  {
+    get
+    {
+      if (IsPresetInterval(_updateIntervalMs))
+      {
+        return PresetIntervals;
+      }
+
+      var current = new UpdateIntervalOption(_updateIntervalMs, FormatIntervalLabel(_updateIntervalMs));
+      var options = new List<UpdateIntervalOption>(PresetIntervals.Length + 1);
+      var inserted = false;
+
+      foreach (var preset in PresetIntervals)
+      {
+        if (!inserted && current.Milliseconds < preset.Milliseconds)
+        {
+          options.Add(current);
+          inserted = true;
+        }
+
+        options.Add(preset);
+      }
+
+      if (!inserted)
+      {
+        options.Add(current);
+      }
+
+      return options;
+    }
+  }
+
+  private static readonly UpdateIntervalOption[] PresetIntervals =
+  {
+    new(500, "0.5 s"),
+    new(1000, "1 s"),
+    new(2000, "2 s"),
+    new(3000, "3 s"),
+    new(5000, "5 s")
+  };
+
+  private static bool IsPresetInterval(int milliseconds) =>
+      PresetIntervals.Any(preset => preset.Milliseconds == milliseconds);
+
+  private static string FormatIntervalLabel(int milliseconds) =>
+      $"{milliseconds / 1000.0:0.##} s";
+
+  public SettingsViewModel(AppSettings settings, bool isElevated)
+  {
+    IsElevated = isElevated;
+    Corners = new ObservableCollection<CornerOption>
+    {
+      new(OverlayCorner.TopLeft, "Top left"),
+      new(OverlayCorner.TopCenter, "Top center"),
+      new(OverlayCorner.TopRight, "Top right"),
+      new(OverlayCorner.MiddleLeft, "Middle left"),
+      new(OverlayCorner.Center, "Center"),
+      new(OverlayCorner.MiddleRight, "Middle right"),
+      new(OverlayCorner.BottomLeft, "Bottom left"),
+      new(OverlayCorner.BottomCenter, "Bottom center"),
+      new(OverlayCorner.BottomRight, "Bottom right"),
+      new(OverlayCorner.Custom, "Custom")
+    };
+    _customCorner = Corners[^1];
+    _selectedCorner = Corners[0];
+    var colorOptions = new List<OverlayColorOption>
+    {
+      new(OverlayColorTarget.Background, "Background", OverlayColors.DefaultBackground),
+      new(OverlayColorTarget.Border, "Border", OverlayColors.DefaultBorder),
+      new(OverlayColorTarget.Heading, "Labels and header", OverlayColors.DefaultHeading),
+      new(OverlayColorTarget.Text, "Values", OverlayColors.DefaultText),
+      new(OverlayColorTarget.Accent, "FPS accent", OverlayColors.DefaultAccent),
+      new(OverlayColorTarget.Graph, "FPS graph", OverlayColors.DefaultGraph),
+      new(OverlayColorTarget.CpuBar, "CPU bar", OverlayColors.DefaultCpuBar),
+      new(OverlayColorTarget.GpuBar, "GPU bar", OverlayColors.DefaultGpuBar),
+      new(OverlayColorTarget.RamBar, "RAM bar", OverlayColors.DefaultRamBar),
+      new(OverlayColorTarget.BarsAndGraph, "Bar and graph track", OverlayColors.DefaultBarsAndGraph),
+      new(OverlayColorTarget.Warm, "Warm", OverlayColors.DefaultWarm) { Note = "above 72 °C" },
+      new(OverlayColorTarget.Hot, "Hot", OverlayColors.DefaultHot) { Note = "above 85 °C" }
+    };
+    ColorOptions = colorOptions;
+
+    Swatches = new List<ColorSwatch>
+    {
+      new("#FFFFFF"),
+      new("#808080"),
+      new("#000000"),
+      new("#FF0000"),
+      new("#FFA500"),
+      new("#FFFF00"),
+      new("#00FF00"),
+      new("#00FFFF"),
+      new("#0000FF"),
+      new("#800080"),
+      new("#FF00FF"),
+      ColorSwatch.Rainbow()
+    };
+
+    foreach (var option in ColorOptions)
+    {
+      option.PropertyChanged += OnColorOptionChanged;
+    }
+
+    _selectedColorOption = ColorOptions[0];
+    _selectedColorOption.IsSelected = true;
+
+    RefreshMonitors();
+    LoadFrom(settings);
+  }
+
+  public bool IsElevated { get; }
+
+  public bool IsNotElevated => !IsElevated;
+
+  public string ElevationText => IsElevated
+      ? "Running as administrator — all sensors available."
+      : "Not running as administrator — some CPU temperatures may be unavailable.";
+
+  public ObservableCollection<MonitorOption> Monitors { get; } = new();
+
+  /// <summary>Overlay display choices plus the automatic data-source entry.</summary>
+  public ObservableCollection<MonitorOption> DataMonitors { get; } = new();
+
+  public ObservableCollection<CornerOption> Corners { get; }
+
+  public IReadOnlyList<OverlayColorOption> ColorOptions { get; }
+
+  public IReadOnlyList<ColorSwatch> Swatches { get; }
+
+  public OverlayColorOption? SelectedColorOption
+  {
+    get => _selectedColorOption;
+    set
+    {
+      var previous = _selectedColorOption;
+      if (!SetProperty(ref _selectedColorOption, value))
+      {
+        return;
+      }
+
+      if (previous is not null)
+      {
+        previous.IsSelected = false;
+      }
+
+      if (value is not null)
+      {
+        value.IsSelected = true;
+      }
+
+      OnPropertyChanged(nameof(SelectedColorBrush));
+      OnPropertyChanged(nameof(SelectedColorDisplayHex));
+      OnPropertyChanged(nameof(SelectedColorLabel));
+      OnPropertyChanged(nameof(SelectedColorAlphaPercent));
+      OnPropertyChanged(nameof(SelectedColorAlphaText));
+    }
+  }
+
+  public Brush? SelectedColorBrush => SelectedColorOption?.Brush;
+
+  public string SelectedColorDisplayHex => SelectedColorOption?.DisplayHex ?? string.Empty;
+
+  /// <summary>
+  /// Opacity of the selected colour, in percent (0 = fully transparent,
+  /// 100 = solid). The RGB components are left untouched.
+  /// </summary>
+  public int SelectedColorAlphaPercent
+  {
+    get
+    {
+      if (SelectedColorOption?.Brush is SolidColorBrush brush)
+      {
+        return (int)Math.Round(brush.Color.A * 100.0 / 255.0, MidpointRounding.AwayFromZero);
+      }
+
+      return 100;
+    }
+    set
+    {
+      if (SelectedColorOption is null)
+      {
+        return;
+      }
+
+      var alpha = (byte)Math.Clamp(
+          Math.Round(Math.Clamp(value, 0, 100) * 2.55, MidpointRounding.AwayFromZero), 0, 255);
+      var color = SelectedColorOption.Brush is SolidColorBrush existing
+          ? existing.Color
+          : Colors.White;
+
+      SelectedColorOption.SetHex($"#{alpha:X2}{color.R:X2}{color.G:X2}{color.B:X2}");
+    }
+  }
+
+  public string SelectedColorAlphaText => $"{SelectedColorAlphaPercent:0}%";
+
+  public string SelectedColorLabel => SelectedColorOption?.Label ?? "Select a colour";
+
+  /// <summary>
+  /// How often CPU, GPU, RAM and FPS readings refresh, in milliseconds
+  /// (500–5000).
+  /// </summary>
+  public int UpdateIntervalMs
+  {
+    get => _updateIntervalMs;
+    set
+    {
+      var wasPreset = IsPresetInterval(_updateIntervalMs);
+
+      if (SetProperty(ref _updateIntervalMs, Math.Clamp(value, 500, 5000)))
+      {
+        // Entering or leaving the preset set (or moving between
+        // non-preset values) changes the dropdown's entries.
+        if (!IsPresetInterval(_updateIntervalMs) || !wasPreset)
+        {
+          OnPropertyChanged(nameof(UpdateIntervalOptions));
+        }
+
+        RaiseSettingsChanged(SettingsChangeArea.General);
+      }
+    }
+  }
+
+  public Brush PreviewBackgroundBrush => GetBrush(OverlayColorTarget.Background);
+
+  public Brush PreviewBorderBrush => GetBrush(OverlayColorTarget.Border);
+
+  public Brush PreviewHeadingBrush => GetBrush(OverlayColorTarget.Heading);
+
+  public Brush PreviewTextBrush => GetBrush(OverlayColorTarget.Text);
+
+  public Brush PreviewAccentBrush => GetBrush(OverlayColorTarget.Accent);
+
+  public Brush PreviewCpuBarBrush => GetBrush(OverlayColorTarget.CpuBar);
+
+  public Brush PreviewGpuBarBrush => GetBrush(OverlayColorTarget.GpuBar);
+
+  public Brush PreviewRamBarBrush => GetBrush(OverlayColorTarget.RamBar);
+
+  public Brush PreviewGraphBrush => GetBrush(OverlayColorTarget.Graph);
+
+  public Brush PreviewPanelBrush => GetBrush(OverlayColorTarget.BarsAndGraph);
+
+  public Brush PreviewBarTrackBrush => GetBrush(OverlayColorTarget.BarsAndGraph);
+
+  /// <summary>Raised when a settable property changes outside a suspension scope.</summary>
+  public event Action<SettingsChangeArea>? SettingsChanged;
+
+  private void RaiseSettingsChanged(SettingsChangeArea area)
+  {
+    if (IsApplyingSuspended)
+    {
+      return;
+    }
+
+    SettingsChanged?.Invoke(area);
+  }
+
+  public MonitorOption? SelectedMonitor
+  {
+    get => _selectedMonitor;
+    set
+    {
+      if (SetProperty(ref _selectedMonitor, value))
+      {
+        // Track the effective device name so a later refresh (or the
+        // async cold-start fill) can recover it when the selection is
+        // temporarily null; a null selection keeps the last request.
+        if (value is not null)
+        {
+          _requestedMonitorDeviceName = value.DeviceName;
+        }
+
+        RaiseSettingsChanged(SettingsChangeArea.Display);
+      }
+    }
+  }
+
+  public MonitorOption? SelectedDataMonitor
+  {
+    get => _selectedDataMonitor;
+    set
+    {
+      if (SetProperty(ref _selectedDataMonitor, value))
+      {
+        if (value is not null)
+        {
+          _requestedDataMonitorDeviceName = value.DeviceName;
+        }
+
+        RaiseSettingsChanged(SettingsChangeArea.Display);
+      }
+    }
+  }
+
+  public CornerOption SelectedCorner
+  {
+    get => _selectedCorner;
+    set
+    {
+      if (SetProperty(ref _selectedCorner, value))
+      {
+        OnPropertyChanged(nameof(IsCustomCorner));
+        RaiseSettingsChanged(SettingsChangeArea.Display);
+      }
+    }
+  }
+
+  public bool IsCustomCorner => SelectedCorner.Value == OverlayCorner.Custom;
+
+  /// <summary>
+  /// Updates the custom overlay position and its dropdown label, and selects
+  /// the Custom entry. Called while the user drags the overlay.
+  /// </summary>
+  public void UpdateCustomPosition(int x, int y)
+  {
+    // Passive sync only: called per mouse-move while dragging (and by the
+    // app while applying), so it must never trigger an apply/save itself.
+    // The drag-end handler in the app persists the final position.
+    using var _ = SuspendApplying();
+
+    _customX = Math.Max(0, x);
+    _customY = Math.Max(0, y);
+    _customPositionSet = true;
+    SetCustomLabel($"Custom ({_customX}, {_customY})");
+
+    // The Custom entry is a persistent instance, so a drag never churns
+    // the collection; this only adopts it when the app pushes a position
+    // while another corner is selected.
+    if (!ReferenceEquals(SelectedCorner, _customCorner))
+    {
+      SelectedCorner = _customCorner;
+    }
+  }
+
+  private void ResetCustomPosition()
+  {
+    _customX = -1;
+    _customY = -1;
+    _customPositionSet = false;
+    SetCustomLabel("Custom");
+  }
+
+  /// <summary>
+  /// Updates the persistent Custom entry's label in place.
+  /// <see cref="CornerOption.Label"/> raises change notifications, so the
+  /// closed dropdown's selection box repaints without replacing the
+  /// collection entry (a replacement would churn the collection on every
+  /// drag mouse-move and orphan any selection referencing the old
+  /// instance).
+  /// </summary>
+  private void SetCustomLabel(string label) => _customCorner.Label = label;
+
+  public double OpacityPercent
+  {
+    get => _opacityPercent;
+    set
+    {
+      if (SetProperty(ref _opacityPercent, Math.Clamp(value, 0, 100)))
+      {
+        OnPropertyChanged(nameof(OpacityText));
+        RaiseSettingsChanged(SettingsChangeArea.Appearance);
+      }
+    }
+  }
+
+  public string OpacityText => $"{OpacityPercent:0}%";
+
+  /// <summary>
+  /// User scaling multiplier for the overlay, in percent of the automatic
+  /// resolution-scaled size.
+  /// </summary>
+  public int ScalePercent
+  {
+    get => _scalePercent;
+    set
+    {
+      if (SetProperty(ref _scalePercent, Math.Clamp(value, 25, 300)))
+      {
+        OnPropertyChanged(nameof(ScaleText));
+        RaiseSettingsChanged(SettingsChangeArea.Appearance);
+      }
+    }
+  }
+
+  public string ScaleText => $"{ScalePercent:0}%";
+
+  public bool ShowOverlayOnStart
+  {
+    get => _showOverlayOnStart;
+    set
+    {
+      if (SetProperty(ref _showOverlayOnStart, value))
+      {
+        RaiseSettingsChanged(SettingsChangeArea.Startup);
+      }
+    }
+  }
+
+  public bool HideOverlayOnHover
+  {
+    get => _hideOverlayOnHover;
+    set
+    {
+      if (SetProperty(ref _hideOverlayOnHover, value))
+      {
+        RaiseSettingsChanged(SettingsChangeArea.Appearance);
+      }
+    }
+  }
+
+  private const int MaxFadeDurationMs = 60000;
+
+  /// <summary>
+  /// Time in milliseconds a hovered overlay takes to fade away to fully
+  /// transparent. 0 means it hides immediately.
+  /// </summary>
+  public int HideOverlayFadeAwayMs
+  {
+    get => _hideOverlayFadeAwayMs;
+    set
+    {
+      if (SetProperty(ref _hideOverlayFadeAwayMs, Math.Clamp(value, 0, MaxFadeDurationMs)))
+      {
+        RaiseSettingsChanged(SettingsChangeArea.Appearance);
+      }
+    }
+  }
+
+  /// <summary>
+  /// Time in milliseconds a hover-hidden overlay takes to fade back to
+  /// full opacity after the mouse leaves it. 0 means it reappears
+  /// immediately.
+  /// </summary>
+  public int HideOverlayReappearDelayMs
+  {
+    get => _hideOverlayReappearDelayMs;
+    set
+    {
+      if (SetProperty(ref _hideOverlayReappearDelayMs, Math.Clamp(value, 0, MaxFadeDurationMs)))
+      {
+        RaiseSettingsChanged(SettingsChangeArea.Appearance);
+      }
+    }
+  }
+
+  public bool StartWithWindows
+  {
+    get => _startWithWindows;
+    set
+    {
+      if (SetProperty(ref _startWithWindows, value))
+      {
+        RaiseSettingsChanged(SettingsChangeArea.Startup);
+      }
+    }
+  }
+
+  public bool StartMinimized
+  {
+    get => _startMinimized;
+    set
+    {
+      if (SetProperty(ref _startMinimized, value))
+      {
+        RaiseSettingsChanged(SettingsChangeArea.Startup);
+      }
+    }
+  }
+
+  public bool MinimizeOnClose
+  {
+    get => _minimizeOnClose;
+    set
+    {
+      if (SetProperty(ref _minimizeOnClose, value))
+      {
+        RaiseSettingsChanged(SettingsChangeArea.Startup);
+      }
+    }
+  }
+
+  public uint HotkeyModifiers => _hotkeyModifiers;
+
+  public uint HotkeyVirtualKey => _hotkeyVirtualKey;
+
+  public string HotkeyText => HotkeyFormatter.Format(HotkeyModifiers, HotkeyVirtualKey);
+
+  public uint MonitorHotkeyModifiers => _monitorHotkeyModifiers;
+
+  public uint MonitorHotkeyVirtualKey => _monitorHotkeyVirtualKey;
+
+  public string MonitorHotkeyText => HotkeyFormatter.Format(MonitorHotkeyModifiers, MonitorHotkeyVirtualKey);
+
+  public uint PositionHotkeyModifiers => _positionHotkeyModifiers;
+
+  public uint PositionHotkeyVirtualKey => _positionHotkeyVirtualKey;
+
+  public string PositionHotkeyText => HotkeyFormatter.Format(PositionHotkeyModifiers, PositionHotkeyVirtualKey);
+
+  public string? ErrorMessage
+  {
+    get => _errorMessage;
+    set
+    {
+      if (SetProperty(ref _errorMessage, value))
+      {
+        OnPropertyChanged(nameof(HasError));
+      }
+    }
+  }
+
+  public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
+
+  public string HardwareStatus
+  {
+    get => _hardwareStatus;
+    private set => SetProperty(ref _hardwareStatus, value);
+  }
+
+  public string FpsStatus
+  {
+    get => _fpsStatus;
+    private set => SetProperty(ref _fpsStatus, value);
+  }
+
+  public string CpuLiveText
+  {
+    get => _cpuLiveText;
+    private set => SetProperty(ref _cpuLiveText, value);
+  }
+
+  public string GpuLiveText
+  {
+    get => _gpuLiveText;
+    private set => SetProperty(ref _gpuLiveText, value);
+  }
+
+  public string RamLiveText
+  {
+    get => _ramLiveText;
+    private set => SetProperty(ref _ramLiveText, value);
+  }
+
+  public string FpsLiveText
+  {
+    get => _fpsLiveText;
+    private set => SetProperty(ref _fpsLiveText, value);
+  }
+
+  /// <summary>Name of the process the FPS is measured from, shown as the target.</summary>
+  public string TargetLiveText
+  {
+    get => _targetLiveText;
+    private set => SetProperty(ref _targetLiveText, value);
+  }
+
+  public void SelectColor(OverlayColorTarget target)
+  {
+    SelectedColorOption = ColorOptions.FirstOrDefault(o => o.Target == target);
+  }
+
+  public void SetSelectedColor(string hex)
+  {
+    if (SelectedColorOption is null ||
+        !OverlayColors.TryNormalizeHex(hex, out var normalized))
+    {
+      return;
+    }
+
+    SetOptionHex(SelectedColorOption, PreserveAlpha(SelectedColorOption, normalized));
+  }
+
+  /// <summary>Restores only the currently selected colour to its default.</summary>
+  public void ResetSelectedColor()
+  {
+    SelectedColorOption?.SetHex(SelectedColorOption.DefaultHex);
+  }
+
+  public void ResetColors()
+  {
+    var defaults = new OverlayColors();
+
+    _suppressColorUpdates = true;
+    try
+    {
+      foreach (var option in ColorOptions)
+      {
+        option.SetHex(defaults.Get(option.Target));
+      }
+    }
+    finally
+    {
+      _suppressColorUpdates = false;
+    }
+
+    _colors = defaults;
+    RaisePreviewBrushes();
+    RaiseSettingsChanged(SettingsChangeArea.Appearance);
+  }
+
+  /// <summary>
+  /// Restores every settable option to its default: overlay display, data
+  /// source, corner, scale, opacity, update interval, start-up behaviour,
+  /// hotkey and colours.
+  /// </summary>
+  public void ResetToDefaults()
+  {
+    var defaults = new AppSettings();
+
+    // All resets happen under suspension and end in ONE aggregate apply,
+    // so a mid-sequence failure can never leave a partially-reset state
+    // visible; the single apply re-registers all three hotkeys together.
+    using (SuspendApplying())
+    {
+      SelectedMonitor = Monitors.FirstOrDefault(m => m.IsPrimary) ?? Monitors.FirstOrDefault();
+      SelectedDataMonitor = DataMonitors.FirstOrDefault();
+      SelectedCorner = Corners.FirstOrDefault(c => c.Value == defaults.OverlayCorner) ?? Corners[0];
+      ResetCustomPosition();
+      OpacityPercent = Math.Clamp(defaults.OverlayOpacity * 100.0, 0, 100);
+      ScalePercent = defaults.OverlayScalePercent;
+      ShowOverlayOnStart = defaults.ShowOverlayOnStart;
+      HideOverlayOnHover = defaults.HideOverlayOnHover;
+      HideOverlayFadeAwayMs = defaults.HideOverlayFadeAwayMs;
+      HideOverlayReappearDelayMs = defaults.HideOverlayReappearDelayMs;
+      UpdateIntervalMs = defaults.UpdateIntervalMs;
+      StartWithWindows = defaults.StartWithWindows;
+      StartMinimized = defaults.StartMinimized;
+      MinimizeOnClose = defaults.MinimizeOnClose;
+      SetHotkey(defaults.HotkeyModifiers, defaults.HotkeyVirtualKey);
+      SetMonitorHotkey(defaults.MonitorHotkeyModifiers, defaults.MonitorHotkeyVirtualKey);
+      SetPositionHotkey(defaults.PositionHotkeyModifiers, defaults.PositionHotkeyVirtualKey);
+      ResetColors();
+    }
+
+    RaiseSettingsChanged(SettingsChangeArea.All);
+  }
+
+  private void SetOptionHex(OverlayColorOption option, string hex) => option.SetHex(hex);
+
+  private void OnColorOptionChanged(object? sender, PropertyChangedEventArgs e)
+  {
+    if (_suppressColorUpdates ||
+        e.PropertyName != nameof(OverlayColorOption.Hex) ||
+        sender is not OverlayColorOption option)
+    {
+      return;
+    }
+
+    _colors.Set(option.Target, option.Hex);
+
+    // Only the preview properties backed by this colour repaint; a full
+    // RaisePreviewBrushes runs on load/reset instead of on every edit.
+    RaisePreviewBrush(option.Target);
+
+    if (ReferenceEquals(option, SelectedColorOption))
+    {
+      OnPropertyChanged(nameof(SelectedColorBrush));
+      OnPropertyChanged(nameof(SelectedColorDisplayHex));
+      OnPropertyChanged(nameof(SelectedColorAlphaPercent));
+      OnPropertyChanged(nameof(SelectedColorAlphaText));
+    }
+
+    RaiseSettingsChanged(SettingsChangeArea.Appearance);
+  }
+
+  /// <summary>Raises the preview brush properties backed by the given colour.</summary>
+  private void RaisePreviewBrush(OverlayColorTarget target)
+  {
+    switch (target)
+    {
+      case OverlayColorTarget.Background:
+        OnPropertyChanged(nameof(PreviewBackgroundBrush));
+        break;
+      case OverlayColorTarget.Border:
+        OnPropertyChanged(nameof(PreviewBorderBrush));
+        break;
+      case OverlayColorTarget.Heading:
+        OnPropertyChanged(nameof(PreviewHeadingBrush));
+        break;
+      case OverlayColorTarget.Text:
+        OnPropertyChanged(nameof(PreviewTextBrush));
+        break;
+      case OverlayColorTarget.Accent:
+        OnPropertyChanged(nameof(PreviewAccentBrush));
+        break;
+      case OverlayColorTarget.CpuBar:
+        OnPropertyChanged(nameof(PreviewCpuBarBrush));
+        break;
+      case OverlayColorTarget.GpuBar:
+        OnPropertyChanged(nameof(PreviewGpuBarBrush));
+        break;
+      case OverlayColorTarget.RamBar:
+        OnPropertyChanged(nameof(PreviewRamBarBrush));
+        break;
+      case OverlayColorTarget.Graph:
+        OnPropertyChanged(nameof(PreviewGraphBrush));
+        break;
+      case OverlayColorTarget.BarsAndGraph:
+        OnPropertyChanged(nameof(PreviewPanelBrush));
+        OnPropertyChanged(nameof(PreviewBarTrackBrush));
+        break;
+      case OverlayColorTarget.Warm:
+      case OverlayColorTarget.Hot:
+        // Temperature alert colours are not part of the preview.
+        break;
+    }
+  }
+
+  private void RaisePreviewBrushes()
+  {
+    OnPropertyChanged(nameof(PreviewBackgroundBrush));
+    OnPropertyChanged(nameof(PreviewBorderBrush));
+    OnPropertyChanged(nameof(PreviewHeadingBrush));
+    OnPropertyChanged(nameof(PreviewTextBrush));
+    OnPropertyChanged(nameof(PreviewAccentBrush));
+    OnPropertyChanged(nameof(PreviewCpuBarBrush));
+    OnPropertyChanged(nameof(PreviewGpuBarBrush));
+    OnPropertyChanged(nameof(PreviewRamBarBrush));
+    OnPropertyChanged(nameof(PreviewGraphBrush));
+    OnPropertyChanged(nameof(PreviewPanelBrush));
+    OnPropertyChanged(nameof(PreviewBarTrackBrush));
+    OnPropertyChanged(nameof(SelectedColorBrush));
+    OnPropertyChanged(nameof(SelectedColorDisplayHex));
+    OnPropertyChanged(nameof(SelectedColorAlphaPercent));
+    OnPropertyChanged(nameof(SelectedColorAlphaText));
+  }
+
+  private Brush GetBrush(OverlayColorTarget target)
+  {
+    var option = ColorOptions.FirstOrDefault(o => o.Target == target);
+    return option?.Brush ?? OverlayColors.CreateBrush(OverlayColors.DefaultText);
+  }
+
+  private static string PreserveAlpha(OverlayColorOption option, string normalized)
+  {
+    // A six-digit value leaves transparency alone so editing the background or
+    // border does not make the overlay suddenly opaque.
+    if (normalized.Length == 7 &&
+        option.Brush is SolidColorBrush brush &&
+        brush.Color.A < byte.MaxValue)
+    {
+      return $"#{brush.Color.A:X2}{normalized[1..]}";
+    }
+
+    return normalized;
+  }
+
+  public void RefreshMonitors()
+  {
+    var dispatcher = Application.Current?.Dispatcher;
+
+    if (dispatcher is null)
+    {
+      // No UI thread to hop (unit tests): enumerate inline.
+      ApplyMonitors(MonitorEnumerator.GetScreens(forceRefresh: true)
+          .Select(screen => screen.ToOption())
+          .ToList());
+      return;
+    }
+
+    if (_refreshingMonitors)
+    {
+      // A refresh is already in flight; its result lands shortly.
+      return;
+    }
+
+    _refreshingMonitors = true;
+
+    // Enumerating displays costs several P/Invokes per screen (friendly
+    // name + DPI), which used to freeze the UI thread on every settings
+    // show and refresh click; run it in the background and apply the
+    // fresh list on the dispatcher.
+    _ = Task.Run(() =>
+    {
+      List<MonitorOption>? options = null;
+
+      try
+      {
+        options = MonitorEnumerator.GetScreens(forceRefresh: true)
+            .Select(screen => screen.ToOption())
+            .ToList();
+      }
+      catch (Exception)
+      {
+        // Enumeration failed; keep the current lists.
+      }
+
+      dispatcher.BeginInvoke(() =>
+      {
+        try
+        {
+          if (options is not null)
+          {
+            ApplyMonitors(options);
+          }
+        }
+        finally
+        {
+          _refreshingMonitors = false;
+        }
+      });
+    });
+  }
+
+  private void ApplyMonitors(IReadOnlyList<MonitorOption> options)
+  {
+    var previousMonitor = SelectedMonitor;
+    var previousDataMonitor = SelectedDataMonitor;
+
+    // Clearing and repopulating the lists makes the bound ComboBoxes push
+    // null selections; suspend applying so a refresh never persists an
+    // empty monitor or moves the overlay. The selection reconciles by
+    // device name against the current selection, or — when the selection
+    // is still null (the async cold-start fill racing a settings load) —
+    // against the REQUESTED device name from the settings, so a saved
+    // secondary monitor is not silently replaced by the primary. Only a
+    // requested name that no longer exists falls back to the primary /
+    // automatic entry, matching Resolve()'s behaviour for a genuinely
+    // disconnected display.
+    var requestedMonitor = SelectedMonitor?.DeviceName ?? _requestedMonitorDeviceName;
+    var requestedDataMonitor = SelectedDataMonitor?.DeviceName ?? _requestedDataMonitorDeviceName;
+
+    using (SuspendApplying())
+    {
+      Monitors.Clear();
+      DataMonitors.Clear();
+      DataMonitors.Add(MonitorOption.Automatic);
+
+      foreach (var option in options)
+      {
+        Monitors.Add(option);
+        DataMonitors.Add(option);
+      }
+
+      SelectedMonitor = Monitors.FirstOrDefault(m =>
+                           string.Equals(m.DeviceName, requestedMonitor, StringComparison.OrdinalIgnoreCase))
+                       ?? Monitors.FirstOrDefault(m => m.IsPrimary)
+                       ?? Monitors.FirstOrDefault();
+
+      SelectedDataMonitor = DataMonitors.FirstOrDefault(m =>
+                                string.Equals(m.DeviceName, requestedDataMonitor, StringComparison.OrdinalIgnoreCase))
+                            ?? DataMonitors.FirstOrDefault();
+    }
+
+    // A corrected selection (the display it named is gone) applies so
+    // the overlay and the app agree on the fallback screen.
+    if ((previousMonitor is not null && previousMonitor != SelectedMonitor) ||
+        (previousDataMonitor is not null && previousDataMonitor != SelectedDataMonitor))
+    {
+      RaiseSettingsChanged(SettingsChangeArea.Display);
+    }
+  }
+
+  public void LoadFrom(AppSettings settings)
+  {
+    RestoreFrom(settings);
+
+    // One aggregate apply reconciles any drift between the app state and
+    // this snapshot (the settings window suppresses it while loading, so
+    // showing the window does not re-apply unchanged settings).
+    RaiseSettingsChanged(SettingsChangeArea.All);
+  }
+
+  /// <summary>
+  /// Copies an authoritative snapshot into the view model WITHOUT raising
+  /// <see cref="SettingsChanged"/>: a pure state restore used after a
+  /// failed apply (e.g. a rejected hotkey during reset-to-defaults), so
+  /// the UI shows exactly what is live and no nested apply can adopt or
+  /// persist values that never went live.
+  /// </summary>
+  public void RestoreFrom(AppSettings settings)
+  {
+    using (SuspendApplying())
+    {
+      // Remember the saved device names before touching the selections:
+      // with the monitor list still empty (cold start) the selections
+      // become null and the async fill reconciles against these.
+      _requestedMonitorDeviceName = settings.MonitorDeviceName;
+      _requestedDataMonitorDeviceName = settings.DataMonitorDeviceName;
+
+      SelectedMonitor = Monitors.FirstOrDefault(m =>
+                           string.Equals(m.DeviceName, settings.MonitorDeviceName, StringComparison.OrdinalIgnoreCase))
+                       ?? Monitors.FirstOrDefault(m => m.IsPrimary)
+                       ?? Monitors.FirstOrDefault();
+
+      SelectedDataMonitor = DataMonitors.FirstOrDefault(m =>
+                               string.Equals(m.DeviceName, settings.DataMonitorDeviceName, StringComparison.OrdinalIgnoreCase))
+                           ?? DataMonitors.FirstOrDefault();
+
+      SelectedCorner = Corners.FirstOrDefault(c => c.Value == settings.OverlayCorner) ?? Corners[0];
+      _customX = settings.OverlayCustomX;
+      _customY = settings.OverlayCustomY;
+      _customPositionSet = settings.OverlayCustomPositionSet;
+      if (!_customPositionSet)
+      {
+        ResetCustomPosition();
+      }
+      else
+      {
+        SetCustomLabel($"Custom ({_customX}, {_customY})");
+        if (SelectedCorner.Value == OverlayCorner.Custom)
+        {
+          SelectedCorner = _customCorner;
+        }
+      }
+      OpacityPercent = Math.Clamp(settings.OverlayOpacity * 100.0, 0, 100);
+      ScalePercent = Math.Clamp(settings.OverlayScalePercent, 25, 300);
+      ShowOverlayOnStart = settings.ShowOverlayOnStart;
+      HideOverlayOnHover = settings.HideOverlayOnHover;
+      HideOverlayFadeAwayMs = settings.HideOverlayFadeAwayMs;
+      HideOverlayReappearDelayMs = settings.HideOverlayReappearDelayMs;
+      UpdateIntervalMs = settings.UpdateIntervalMs;
+      StartWithWindows = settings.StartWithWindows;
+      StartMinimized = settings.StartMinimized;
+      MinimizeOnClose = settings.MinimizeOnClose;
+      SetHotkey(settings.HotkeyModifiers, settings.HotkeyVirtualKey);
+      SetMonitorHotkey(settings.MonitorHotkeyModifiers, settings.MonitorHotkeyVirtualKey);
+      SetPositionHotkey(settings.PositionHotkeyModifiers, settings.PositionHotkeyVirtualKey);
+      LoadColors(settings.Colors);
+      ErrorMessage = null;
+    }
+  }
+  public AppSettings ToSettings() => new()
+  {
+    MonitorDeviceName = SelectedMonitor?.DeviceName ?? string.Empty,
+    DataMonitorDeviceName = SelectedDataMonitor?.DeviceName ?? string.Empty,
+    OverlayCorner = SelectedCorner.Value,
+    OverlayCustomX = _customX,
+    OverlayCustomY = _customY,
+    OverlayCustomPositionSet = _customPositionSet,
+    OverlayOpacity = Math.Clamp(OpacityPercent / 100.0, 0.0, 1.0),
+    OverlayScalePercent = ScalePercent,
+    ShowOverlayOnStart = ShowOverlayOnStart,
+    HideOverlayOnHover = HideOverlayOnHover,
+    HideOverlayFadeAwayMs = HideOverlayFadeAwayMs,
+    HideOverlayReappearDelayMs = HideOverlayReappearDelayMs,
+    UpdateIntervalMs = _updateIntervalMs,
+    StartWithWindows = StartWithWindows,
+    StartMinimized = StartMinimized,
+    MinimizeOnClose = MinimizeOnClose,
+    HotkeyModifiers = HotkeyModifiers,
+    HotkeyVirtualKey = HotkeyVirtualKey,
+    MonitorHotkeyModifiers = MonitorHotkeyModifiers,
+    MonitorHotkeyVirtualKey = MonitorHotkeyVirtualKey,
+    PositionHotkeyModifiers = PositionHotkeyModifiers,
+    PositionHotkeyVirtualKey = PositionHotkeyVirtualKey,
+    Colors = _colors.Clone()
+  };
+
+  private void LoadColors(OverlayColors? colors)
+  {
+    _colors = (colors ?? new OverlayColors()).Clone();
+    _colors.Normalize();
+
+    _suppressColorUpdates = true;
+    try
+    {
+      foreach (var option in ColorOptions)
+      {
+        option.SetHex(_colors.Get(option.Target));
+      }
+    }
+    finally
+    {
+      _suppressColorUpdates = false;
+    }
+
+    SelectedColorOption ??= ColorOptions[0];
+    RaisePreviewBrushes();
+  }
+
+  public void SetHotkey(uint modifiers, uint virtualKey)
+  {
+    var changed = _hotkeyModifiers != modifiers || _hotkeyVirtualKey != virtualKey;
+
+    _hotkeyModifiers = modifiers;
+    _hotkeyVirtualKey = virtualKey;
+    ErrorMessage = null;
+
+    if (changed)
+    {
+      OnPropertyChanged(nameof(HotkeyModifiers));
+      OnPropertyChanged(nameof(HotkeyVirtualKey));
+      OnPropertyChanged(nameof(HotkeyText));
+      RaiseSettingsChanged(SettingsChangeArea.Hotkeys);
+    }
+  }
+
+  public void SetMonitorHotkey(uint modifiers, uint virtualKey)
+  {
+    var changed = _monitorHotkeyModifiers != modifiers || _monitorHotkeyVirtualKey != virtualKey;
+
+    _monitorHotkeyModifiers = modifiers;
+    _monitorHotkeyVirtualKey = virtualKey;
+    ErrorMessage = null;
+
+    if (changed)
+    {
+      OnPropertyChanged(nameof(MonitorHotkeyModifiers));
+      OnPropertyChanged(nameof(MonitorHotkeyVirtualKey));
+      OnPropertyChanged(nameof(MonitorHotkeyText));
+      RaiseSettingsChanged(SettingsChangeArea.Hotkeys);
+    }
+  }
+
+  public void SetPositionHotkey(uint modifiers, uint virtualKey)
+  {
+    var changed = _positionHotkeyModifiers != modifiers || _positionHotkeyVirtualKey != virtualKey;
+
+    _positionHotkeyModifiers = modifiers;
+    _positionHotkeyVirtualKey = virtualKey;
+    ErrorMessage = null;
+
+    if (changed)
+    {
+      OnPropertyChanged(nameof(PositionHotkeyModifiers));
+      OnPropertyChanged(nameof(PositionHotkeyVirtualKey));
+      OnPropertyChanged(nameof(PositionHotkeyText));
+      RaiseSettingsChanged(SettingsChangeArea.Hotkeys);
+    }
+  }
+
+  /// <summary>
+  /// True while <see cref="SuspendApplying"/> scopes are active: property
+  /// setters still update bindings, but no apply is triggered. Used for
+  /// passive syncs (hotkey-driven selection changes, drag previews,
+  /// monitor refresh/reload) where re-applying would loop or persist
+  /// transient values.
+  /// </summary>
+  public bool IsApplyingSuspended => _applySuspensionCount > 0;
+
+  /// <summary>Enters a scope in which settings changes are not applied. Dispose to leave.</summary>
+  public IDisposable SuspendApplying()
+  {
+    _applySuspensionCount++;
+    return new ApplySuspension(this);
+  }
+
+  private sealed class ApplySuspension(SettingsViewModel owner) : IDisposable
+  {
+    private bool _disposed;
+
+    public void Dispose()
+    {
+      if (_disposed)
+      {
+        return;
+      }
+
+      _disposed = true;
+      owner._applySuspensionCount--;
+    }
+  }
+
+  /// <summary>
+  /// True while a Start-with-Windows change is being applied in the
+  /// background (schtasks.exe); the checkbox is disabled meanwhile.
+  /// </summary>
+  public bool IsApplyingStartupSetting
+  {
+    get => _isApplyingStartupSetting;
+    set => SetProperty(ref _isApplyingStartupSetting, value);
+  }
+
+  /// <summary>Aligns the selected overlay display with an external change, e.g. the monitor-switch hotkey.</summary>
+  public void SyncMonitorSelection(AppSettings settings)
+  {
+    using var _ = SuspendApplying();
+
+    SelectedMonitor = Monitors.FirstOrDefault(m =>
+                         string.Equals(m.DeviceName, settings.MonitorDeviceName, StringComparison.OrdinalIgnoreCase))
+                     ?? SelectedMonitor;
+  }
+
+  /// <summary>Aligns the Start-with-Windows checkbox with an external/background result, without re-applying it.</summary>
+  public void SyncStartWithWindows(bool enabled)
+  {
+    using var _ = SuspendApplying();
+
+    StartWithWindows = enabled;
+  }
+
+  /// <summary>Aligns the selected overlay position with an external change, e.g. the position-switch hotkey.</summary>
+  public void SyncPositionSelection(AppSettings settings)
+  {
+    using var _ = SuspendApplying();
+
+    SelectedCorner = Corners.FirstOrDefault(c => c.Value == settings.OverlayCorner) ?? SelectedCorner;
+  }
+
+  public void UpdateSnapshot(SystemSnapshot snapshot)
+  {
+    HardwareStatus = snapshot.HardwareStatus;
+    FpsStatus = snapshot.FpsStatus;
+
+    CpuLiveText = $"{snapshot.CpuUsagePercent:0}%  ·  {FormatTemperature(snapshot.CpuTempC)}";
+
+    GpuLiveText = snapshot.GpuUsagePercent.HasValue || snapshot.GpuTempC.HasValue
+        ? $"{FormatPercent(snapshot.GpuUsagePercent)}  ·  {FormatTemperature(snapshot.GpuTempC)}"
+        : "--";
+
+    RamLiveText = snapshot.RamTotalGb > 0
+        ? $"{snapshot.RamUsedGb:0.0} / {snapshot.RamTotalGb:0} GB  ·  {snapshot.RamUsagePercent:0}%"
+        : "--";
+
+    FpsLiveText = snapshot.FpsCurrent.HasValue
+        ? $"{snapshot.FpsCurrent.Value:0}  ·  AVG {FormatFps(snapshot.FpsAverage)}  ·  1% LOW {FormatFps(snapshot.FpsOnePercentLow)}"
+        : "no present data";
+
+    TargetLiveText = !string.IsNullOrWhiteSpace(snapshot.FpsProcessName)
+        ? snapshot.FpsProcessName
+        : "--";
+  }
+
+  private static string FormatPercent(double? value) =>
+      value.HasValue ? $"{value.Value:0}%" : "--";
+
+  private static string FormatTemperature(double? value) =>
+      value.HasValue ? $"{value.Value:0}°C" : "--";
+
+  private static string FormatFps(double? value) =>
+      value.HasValue && value.Value > 0 ? $"{value.Value:0}" : "--";
+}

@@ -1,0 +1,528 @@
+using System.Windows;
+using System.Windows.Media;
+using SystemMonitor.Models;
+using Brush = System.Windows.Media.Brush;
+
+namespace SystemMonitor.ViewModels;
+
+public sealed class OverlayViewModel : ObservableObject
+{
+  private const int FpsHistoryCapacity = 48;
+  private const double GraphWidth = 78;
+  private const double GraphHeight = 32;
+  private const int StaleFpsClearThreshold = 5;
+
+  private readonly List<double> _fpsHistory = new(FpsHistoryCapacity);
+  private PointCollection _fpsHistoryPoints = new();
+
+  // Consecutive updates without a usable FPS sample; see UpdateFpsHistory.
+  private int _updatesWithoutFps;
+
+  private string _fpsText = "--";
+  private string _averageText = "--";
+  private string _lowText = "--";
+  private string _processLabel = "no present data";
+  private string _cpuUsageText = "--";
+  private string _cpuTempText = "--";
+  private string _gpuUsageText = "--";
+  private string _gpuTempText = "--";
+  private string _ramText = "--";
+  private double _cpuValue;
+  private double _gpuValue;
+  private double _ramValue;
+  private Brush _fpsBrush = OverlayColors.CreateBrush(OverlayColors.DefaultHeading);
+  private Brush _cpuTempBrush = OverlayColors.CreateBrush(OverlayColors.DefaultText);
+  private Brush _gpuTempBrush = OverlayColors.CreateBrush(OverlayColors.DefaultText);
+  private string _cpuModelText = "--";
+  private string _gpuModelText = "--";
+  private string _ramModelText = "--";
+  private bool _hasFps;
+  private double? _cpuTempC;
+  private double? _gpuTempC;
+
+  // Last raw inputs for the model texts above: hardware names and RAM
+  // speed never change at runtime, so the Split/Join/Replace-based
+  // shorteners re-run only when an input actually differs.
+  private string? _lastCpuName;
+  private string? _lastGpuName;
+  private bool _lastGpuIsIntegrated;
+  private int? _lastRamSpeedMhz;
+
+  // Palette brushes, refreshed from settings by ApplyColors.
+  private Brush _backgroundBrush = OverlayColors.CreateBrush(OverlayColors.DefaultBackground);
+  private Brush _borderBrush = OverlayColors.CreateBrush(OverlayColors.DefaultBorder);
+  private Brush _headingBrush = OverlayColors.CreateBrush(OverlayColors.DefaultHeading);
+  private Brush _valueBrush = OverlayColors.CreateBrush(OverlayColors.DefaultText);
+  private Brush _accentBrush = OverlayColors.CreateBrush(OverlayColors.DefaultAccent);
+  private Brush _cpuBarBrush = OverlayColors.CreateBrush(OverlayColors.DefaultCpuBar);
+  private Brush _gpuBarBrush = OverlayColors.CreateBrush(OverlayColors.DefaultGpuBar);
+  private Brush _ramBarBrush = OverlayColors.CreateBrush(OverlayColors.DefaultRamBar);
+  private Brush _graphBrush = OverlayColors.CreateBrush(OverlayColors.DefaultGraph);
+  private Brush _barsAndGraphBrush = OverlayColors.CreateBrush(OverlayColors.DefaultBarsAndGraph);
+  private Brush _warmBrush = OverlayColors.CreateBrush(OverlayColors.DefaultWarm);
+  private Brush _hotBrush = OverlayColors.CreateBrush(OverlayColors.DefaultHot);
+  private Brush _panelBrush = OverlayColors.CreateBrush(OverlayColors.DefaultBarsAndGraph);
+  private Brush _barTrackBrush = OverlayColors.CreateBrush(OverlayColors.DefaultBarsAndGraph);
+
+  public OverlayViewModel()
+  {
+    ApplyColors(new OverlayColors());
+  }
+
+  public string FpsText
+  {
+    get => _fpsText;
+    private set => SetProperty(ref _fpsText, value);
+  }
+
+  /// <summary>Recent FPS samples rendered as a small sparkline next to the counter.</summary>
+  public PointCollection FpsHistoryPoints
+  {
+    get => _fpsHistoryPoints;
+    private set => SetProperty(ref _fpsHistoryPoints, value);
+  }
+
+  public string AverageText
+  {
+    get => _averageText;
+    private set => SetProperty(ref _averageText, value);
+  }
+
+  public string LowText
+  {
+    get => _lowText;
+    private set => SetProperty(ref _lowText, value);
+  }
+
+  public string ProcessLabel
+  {
+    get => _processLabel;
+    private set => SetProperty(ref _processLabel, value);
+  }
+
+  public string CpuUsageText
+  {
+    get => _cpuUsageText;
+    private set => SetProperty(ref _cpuUsageText, value);
+  }
+
+  public string CpuTempText
+  {
+    get => _cpuTempText;
+    private set => SetProperty(ref _cpuTempText, value);
+  }
+
+  public string GpuUsageText
+  {
+    get => _gpuUsageText;
+    private set => SetProperty(ref _gpuUsageText, value);
+  }
+
+  public string GpuTempText
+  {
+    get => _gpuTempText;
+    private set => SetProperty(ref _gpuTempText, value);
+  }
+
+  public string RamText
+  {
+    get => _ramText;
+    private set => SetProperty(ref _ramText, value);
+  }
+
+  public double CpuValue
+  {
+    get => _cpuValue;
+    private set => SetProperty(ref _cpuValue, value);
+  }
+
+  public double GpuValue
+  {
+    get => _gpuValue;
+    private set => SetProperty(ref _gpuValue, value);
+  }
+
+  public double RamValue
+  {
+    get => _ramValue;
+    private set => SetProperty(ref _ramValue, value);
+  }
+
+  public Brush FpsBrush
+  {
+    get => _fpsBrush;
+    private set => SetProperty(ref _fpsBrush, value);
+  }
+
+  public Brush CpuTempBrush
+  {
+    get => _cpuTempBrush;
+    private set => SetProperty(ref _cpuTempBrush, value);
+  }
+
+  public Brush GpuTempBrush
+  {
+    get => _gpuTempBrush;
+    private set => SetProperty(ref _gpuTempBrush, value);
+  }
+
+  /// <summary>Short CPU model (e.g. "9800X3D") shown under the CPU label.</summary>
+  public string CpuModelText
+  {
+    get => _cpuModelText;
+    private set => SetProperty(ref _cpuModelText, value);
+  }
+
+  /// <summary>
+  /// Short GPU model (e.g. "RTX5070Ti") shown under the GPU label, or "iGPU"
+  /// when the displayed GPU is the integrated one.
+  /// </summary>
+  public string GpuModelText
+  {
+    get => _gpuModelText;
+    private set => SetProperty(ref _gpuModelText, value);
+  }
+
+  /// <summary>RAM speed (e.g. "6000MHz") shown under the RAM label.</summary>
+  public string RamModelText
+  {
+    get => _ramModelText;
+    private set => SetProperty(ref _ramModelText, value);
+  }
+
+  public Brush BackgroundBrush => _backgroundBrush;
+
+  public Brush BorderBrush => _borderBrush;
+
+  public Brush HeadingBrush => _headingBrush;
+
+  public Brush ValueBrush => _valueBrush;
+
+  public Brush CpuBarBrush => _cpuBarBrush;
+
+  public Brush GpuBarBrush => _gpuBarBrush;
+
+  public Brush RamBarBrush => _ramBarBrush;
+
+  public Brush GraphBrush => _graphBrush;
+
+  public Brush PanelBrush => _panelBrush;
+
+  public Brush BarTrackBrush => _barTrackBrush;
+
+  public void ApplyColors(OverlayColors? colors)
+  {
+    var palette = (colors ?? new OverlayColors()).Clone();
+    palette.Normalize();
+
+    _backgroundBrush = OverlayColors.CreateBrush(palette.Background);
+    _borderBrush = OverlayColors.CreateBrush(palette.Border);
+    _headingBrush = OverlayColors.CreateBrush(palette.Heading);
+    _valueBrush = OverlayColors.CreateBrush(palette.Text);
+    _accentBrush = OverlayColors.CreateBrush(palette.Accent);
+    _cpuBarBrush = OverlayColors.CreateBrush(palette.CpuBar);
+    _gpuBarBrush = OverlayColors.CreateBrush(palette.GpuBar);
+    _ramBarBrush = OverlayColors.CreateBrush(palette.RamBar);
+    _graphBrush = OverlayColors.CreateBrush(palette.Graph);
+    _barsAndGraphBrush = OverlayColors.CreateBrush(palette.BarsAndGraph);
+    _warmBrush = OverlayColors.CreateBrush(palette.Warm);
+    _hotBrush = OverlayColors.CreateBrush(palette.Hot);
+
+    _panelBrush = _barsAndGraphBrush;
+    _barTrackBrush = _barsAndGraphBrush;
+
+    OnPropertyChanged(nameof(BackgroundBrush));
+    OnPropertyChanged(nameof(BorderBrush));
+    OnPropertyChanged(nameof(HeadingBrush));
+    OnPropertyChanged(nameof(ValueBrush));
+    OnPropertyChanged(nameof(CpuBarBrush));
+    OnPropertyChanged(nameof(GpuBarBrush));
+    OnPropertyChanged(nameof(RamBarBrush));
+    OnPropertyChanged(nameof(GraphBrush));
+    OnPropertyChanged(nameof(PanelBrush));
+    OnPropertyChanged(nameof(BarTrackBrush));
+
+    CpuTempBrush = TemperatureBrush(_cpuTempC);
+    GpuTempBrush = TemperatureBrush(_gpuTempC);
+    FpsBrush = _hasFps ? _accentBrush : _headingBrush;
+  }
+
+  public void Update(SystemSnapshot snapshot)
+  {
+    var hasFps = snapshot.FpsCurrent.HasValue;
+
+    FpsText = FormatFps(snapshot.FpsCurrent);
+    UpdateFpsHistory(snapshot.FpsCurrent);
+    AverageText = FormatFps(snapshot.FpsAverage);
+    LowText = FormatFps(snapshot.FpsOnePercentLow);
+
+    _hasFps = hasFps;
+    FpsBrush = hasFps ? _accentBrush : _headingBrush;
+
+    ProcessLabel = !string.IsNullOrWhiteSpace(snapshot.FpsProcessName)
+        ? snapshot.FpsProcessName
+        : hasFps
+            ? "presenting app"
+            : snapshot.FpsStatus.Contains("administrator", StringComparison.OrdinalIgnoreCase)
+                ? "FPS needs admin"
+                : "no present data";
+
+    CpuUsageText = $"{snapshot.CpuUsagePercent:0}%";
+    CpuTempText = FormatTemperature(snapshot.CpuTempC);
+    _cpuTempC = snapshot.CpuTempC;
+    CpuTempBrush = TemperatureBrush(_cpuTempC);
+    CpuValue = snapshot.CpuUsagePercent;
+
+    if (!string.Equals(snapshot.CpuName, _lastCpuName, StringComparison.Ordinal))
+    {
+      _lastCpuName = snapshot.CpuName;
+      CpuModelText = ShortenCpuModel(snapshot.CpuName);
+    }
+
+    GpuUsageText = snapshot.GpuUsagePercent.HasValue
+        ? $"{snapshot.GpuUsagePercent.Value:0}%"
+        : "--";
+    GpuTempText = FormatTemperature(snapshot.GpuTempC);
+    _gpuTempC = snapshot.GpuTempC;
+    GpuTempBrush = TemperatureBrush(_gpuTempC);
+    GpuValue = snapshot.GpuUsagePercent ?? 0;
+
+    if (!string.Equals(snapshot.GpuName, _lastGpuName, StringComparison.Ordinal) ||
+        snapshot.GpuIsIntegrated != _lastGpuIsIntegrated)
+    {
+      _lastGpuName = snapshot.GpuName;
+      _lastGpuIsIntegrated = snapshot.GpuIsIntegrated;
+      // Name the integrated GPU as such instead of the discrete card's
+      // model (or "--" for model-less names like "Intel(R) Graphics").
+      GpuModelText = snapshot.GpuIsIntegrated ? "iGPU" : ShortenGpuModel(snapshot.GpuName);
+    }
+
+    RamText = snapshot.RamTotalGb > 0
+        ? $"{snapshot.RamUsedGb:0.0} / {snapshot.RamTotalGb:0} GB"
+        : "--";
+    RamValue = snapshot.RamUsagePercent;
+
+    if (snapshot.RamSpeedMhz != _lastRamSpeedMhz)
+    {
+      _lastRamSpeedMhz = snapshot.RamSpeedMhz;
+      RamModelText = FormatRamModelText(snapshot.RamSpeedMhz);
+    }
+  }
+
+  private static string FormatFps(double? value) =>
+      value.HasValue && value.Value > 0 ? $"{value.Value:0}" : "--";
+
+  private void UpdateFpsHistory(double? fps)
+  {
+    if (fps is > 0)
+    {
+      _updatesWithoutFps = 0;
+
+      if (_fpsHistory.Count == FpsHistoryCapacity)
+      {
+        _fpsHistory.RemoveAt(0);
+      }
+
+      _fpsHistory.Add(fps.Value);
+      FpsHistoryPoints = BuildFpsHistoryPoints();
+      return;
+    }
+
+    // No usable sample and nothing appended: leave the sparkline as it
+    // is — rebuilding the points would re-render the polyline for
+    // nothing, every second, for as long as no game presents.
+    _updatesWithoutFps++;
+
+    if (_updatesWithoutFps >= StaleFpsClearThreshold && _fpsHistory.Count > 0)
+    {
+      // The samples went stale (target closed): drop the graph instead
+      // of drawing the last moments forever.
+      ClearFpsHistory();
+    }
+  }
+
+  /// <summary>
+  /// Drops the FPS sparkline history, e.g. when the measured display
+  /// changes and the old samples no longer describe the new target.
+  /// </summary>
+  public void ClearFpsHistory()
+  {
+    _updatesWithoutFps = 0;
+    _fpsHistory.Clear();
+
+    if (_fpsHistoryPoints.Count > 0)
+    {
+      FpsHistoryPoints = new PointCollection();
+    }
+  }
+
+  private PointCollection BuildFpsHistoryPoints()
+  {
+    var scale = Math.Max(60.0, Math.Ceiling(_fpsHistory.Max() / 30.0) * 30.0);
+    var step = GraphWidth / (FpsHistoryCapacity - 1);
+    var startX = GraphWidth - (_fpsHistory.Count - 1) * step;
+    var points = new PointCollection(_fpsHistory.Count);
+
+    for (var i = 0; i < _fpsHistory.Count; i++)
+    {
+      var ratio = Math.Clamp(_fpsHistory[i] / scale, 0.0, 1.0);
+      var x = startX + i * step;
+      var y = GraphHeight - 1 - ratio * (GraphHeight - 2);
+      points.Add(new Point(x, y));
+    }
+
+    points.Freeze();
+    return points;
+  }
+
+  private static string FormatTemperature(double? value) =>
+      value.HasValue ? $"{value.Value:0}°C" : "--";
+
+  private static string FormatRamModelText(int? speedMhz) =>
+      speedMhz is > 0 ? $"{speedMhz}MHz" : "--";
+
+  /// <summary>
+  /// Shortens a CPU name to its model number for the line under the CPU
+  /// label: "AMD Ryzen 7 9800X3D" becomes "9800X3D" and
+  /// "Intel Core i9-14900K" becomes "i9-14900K".
+  /// </summary>
+  internal static string ShortenCpuModel(string? name)
+  {
+    var model = CleanHardwareName(name);
+    if (model.Length == 0)
+    {
+      return "--";
+    }
+
+    model = RemovePrefix(model, "AMD ");
+    model = RemovePrefix(model, "Intel ");
+
+    if (model.StartsWith("Ryzen ", StringComparison.OrdinalIgnoreCase))
+    {
+      model = RemovePrefix(model, "Ryzen ");
+      model = RemovePrefix(model, "Threadripper ");
+      model = RemovePrefix(model, "PRO ");
+
+      // Drop the single-digit tier ("Ryzen 7 9800X3D" -> "9800X3D").
+      if (model.Length >= 2 && model[1] == ' ' && model[0] is '3' or '5' or '7' or '9')
+      {
+        model = model[2..].TrimStart();
+      }
+
+      model = RemovePrefix(model, "PRO ");
+    }
+    else if (model.StartsWith("Threadripper ", StringComparison.OrdinalIgnoreCase))
+    {
+      model = RemovePrefix(model, "Threadripper ");
+      model = RemovePrefix(model, "PRO ");
+    }
+    else if (model.StartsWith("EPYC ", StringComparison.OrdinalIgnoreCase))
+    {
+      model = RemovePrefix(model, "EPYC ");
+    }
+    else if (model.StartsWith("Core ", StringComparison.OrdinalIgnoreCase))
+    {
+      model = RemovePrefix(model, "Core ");
+    }
+    else if (model.StartsWith("Pentium ", StringComparison.OrdinalIgnoreCase))
+    {
+      model = RemovePrefix(model, "Pentium ");
+      model = RemovePrefix(model, "Gold ");
+      model = RemovePrefix(model, "Silver ");
+    }
+    else if (model.StartsWith("Celeron ", StringComparison.OrdinalIgnoreCase))
+    {
+      model = RemovePrefix(model, "Celeron ");
+    }
+    else if (model.StartsWith("Athlon ", StringComparison.OrdinalIgnoreCase))
+    {
+      model = RemovePrefix(model, "Athlon ");
+    }
+
+    var compact = model.Replace(" ", string.Empty, StringComparison.Ordinal);
+    return compact.Length == 0 ? "--" : compact;
+  }
+
+  /// <summary>
+  /// Shortens a GPU name to its model for the line under the GPU label:
+  /// "NVIDIA GeForce RTX 5070 Ti" becomes "RTX5070Ti" and
+  /// "Intel UHD Graphics 770" becomes "UHD770". Integrated graphics with no
+  /// model in the name ("Intel(R) Graphics", "AMD Radeon Graphics") become
+  /// "iGPU" instead of an empty "--".
+  /// </summary>
+  internal static string ShortenGpuModel(string? name)
+  {
+    var model = CleanHardwareName(name);
+    if (model.Length == 0)
+    {
+      return "--";
+    }
+
+    model = RemovePrefix(model, "NVIDIA ");
+    model = RemovePrefix(model, "AMD ");
+    model = RemovePrefix(model, "Intel ");
+    model = RemovePrefix(model, "GeForce ");
+
+    var isRadeonGraphics = model.Equals("Radeon Graphics", StringComparison.OrdinalIgnoreCase);
+
+    if (model.StartsWith("Radeon ", StringComparison.OrdinalIgnoreCase))
+    {
+      // Keep what follows: "RX 7900 XTX" from a discrete card, or
+      // "Vega 8" from an integrated one.
+      model = model["Radeon ".Length..].TrimStart();
+    }
+
+    if (isRadeonGraphics)
+    {
+      return "iGPU";
+    }
+
+    // Drop the generic "Graphics" token ("UHD Graphics 770" -> "UHD770").
+    var tokens = model
+        .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+        .Where(token => !token.Equals("Graphics", StringComparison.OrdinalIgnoreCase));
+    var compact = string.Concat(tokens);
+    // Nothing left means the name was only a vendor plus "Graphics" (e.g.
+    // "Intel(R) Graphics"): there is no model to show, so label the
+    // integrated GPU itself.
+    return compact.Length == 0 ? "iGPU" : compact;
+  }
+
+  private static string CleanHardwareName(string? name)
+  {
+    if (string.IsNullOrWhiteSpace(name))
+    {
+      return string.Empty;
+    }
+
+    var cleaned = name
+        .Replace("(R)", string.Empty, StringComparison.OrdinalIgnoreCase)
+        .Replace("(TM)", string.Empty, StringComparison.OrdinalIgnoreCase)
+        .Replace("®", string.Empty, StringComparison.Ordinal)
+        .Replace("™", string.Empty, StringComparison.Ordinal);
+
+    return string.Join(
+        " ",
+        cleaned.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+  }
+
+  private static string RemovePrefix(string value, string prefix) =>
+      value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+          ? value[prefix.Length..].TrimStart()
+          : value;
+
+  private Brush TemperatureBrush(double? value)
+  {
+    if (!value.HasValue)
+    {
+      return _headingBrush;
+    }
+
+    return value.Value switch
+    {
+      >= 85 => _hotBrush,
+      >= 72 => _warmBrush,
+      _ => _valueBrush
+    };
+  }
+}

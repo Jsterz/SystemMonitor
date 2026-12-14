@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="SystemMonitor.csproj" />
+  <Project Path="SystemMonitor.Tests/SystemMonitor.Tests.csproj" />
+</Solution>

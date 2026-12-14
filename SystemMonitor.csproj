@@ -1,0 +1,167 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <!-- Win32 manifest: required for elevation and per-monitor DPI. Resolve it leniently
+         so a missing or renamed file can't break the build with CS1926 after the project
+         is copied to another machine. -->
+    <_SystemMonitorAppManifest Condition="Exists('$(MSBuildProjectDirectory)\app.manifest')">app.manifest</_SystemMonitorAppManifest>
+    <_SystemMonitorAppManifest Condition="'$(_SystemMonitorAppManifest)' == '' and Exists('$(MSBuildProjectDirectory)\app.manifest.xml')">app.manifest.xml</_SystemMonitorAppManifest>
+    <ApplicationManifest Condition="'$(_SystemMonitorAppManifest)' != ''">$(_SystemMonitorAppManifest)</ApplicationManifest>
+    <AssemblyName>SystemMonitor</AssemblyName>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <RootNamespace>SystemMonitor</RootNamespace>
+    <Version>1.0.0</Version>
+    <Authors>SystemMonitor</Authors>
+    <Product>System Monitor</Product>
+    <Description>Gaming performance overlay for Windows.</Description>
+
+    <!-- Preserve bin/Debug and bin/Release folders on clean, only delete contents -->
+    <BaseIntermediateOutputPath>obj\</BaseIntermediateOutputPath>
+    <BaseOutputPath>bin\</BaseOutputPath>
+
+    <!-- Release single-file settings (applied by the build target below) -->
+    <PublishSingleFile Condition="'$(Configuration)'=='Release'">true</PublishSingleFile>
+    <SelfContained Condition="'$(Configuration)'=='Release'">true</SelfContained>
+    <RuntimeIdentifier Condition="'$(Configuration)'=='Release'">win-x64</RuntimeIdentifier>
+    <IncludeNativeLibrariesForSelfExtract Condition="'$(Configuration)'=='Release'">true</IncludeNativeLibrariesForSelfExtract>
+    <PublishDir Condition="'$(Configuration)'=='Release'">bin\Release\</PublishDir>
+    <PublishReadyToRun Condition="'$(Configuration)'=='Release'">false</PublishReadyToRun>
+    <PublishTrimmed Condition="'$(Configuration)'=='Release'">false</PublishTrimmed>
+    <EnableCompressionInSingleFile Condition="'$(Configuration)'=='Release'">true</EnableCompressionInSingleFile>
+    <IncludeAllContentForSelfExtract Condition="'$(Configuration)'=='Release'">true</IncludeAllContentForSelfExtract>
+
+    <!-- Keep the Release output to a single executable (no .pdb next to it) -->
+    <DebugType Condition="'$(Configuration)'=='Release'">none</DebugType>
+    <DebugSymbols Condition="'$(Configuration)'=='Release'">false</DebugSymbols>
+
+    <!-- Release builds do not launch the finished exe (see README); set to
+         true locally if you want the old auto-run behaviour. -->
+    <AutoRunReleaseExe Condition="'$(AutoRunReleaseExe)' == ''">false</AutoRunReleaseExe>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SystemMonitor.Tests" />
+  </ItemGroup>
+
+  <!-- The test project lives inside this folder tree; keep its sources
+       out of the app project's default globs. -->
+  <ItemGroup>
+    <Compile Remove="SystemMonitor.Tests\**\*.cs" />
+    <EmbeddedResource Remove="SystemMonitor.Tests\**\*" />
+    <None Remove="SystemMonitor.Tests\**\*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
+    <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="4.0.2" />
+    <!-- RAM speed via WMI (also a transitive dependency of LibreHardwareMonitorLib). -->
+    <PackageReference Include="System.Management" Version="10.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Embedded so the window and tray icons work in the single-file build. -->
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
+
+  <!-- Safety net: if app.manifest is ever missing (renamed, dropped by a zip/email/copy
+       filter, etc.), write an equivalent manifest into obj/ so csc always receives a
+       valid Win32 manifest. This is what prevents CS1926 from coming back on a new PC. -->
+  <Target Name="EnsureAppManifest" BeforeTargets="_SetEmbeddedWin32ManifestProperties" Condition="'$(ApplicationManifest)' == ''">
+    <PropertyGroup>
+      <ApplicationManifest>$(IntermediateOutputPath)app.manifest</ApplicationManifest>
+    </PropertyGroup>
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <ItemGroup>
+      <!-- %3F is an escaped '?' so MSBuild does not treat this line as a wildcard. -->
+      <_GeneratedAppManifestLine Include="&lt;%3Fxml version=&quot;1.0&quot; encoding=&quot;utf-8&quot;%3F&gt;" />
+      <_GeneratedAppManifestLine Include="&lt;assembly manifestVersion=&quot;1.0&quot; xmlns=&quot;urn:schemas-microsoft-com:asm.v1&quot;&gt;" />
+      <_GeneratedAppManifestLine Include="  &lt;assemblyIdentity version=&quot;1.0.0.0&quot; name=&quot;SystemMonitor.app&quot; /&gt;" />
+      <_GeneratedAppManifestLine Include="  &lt;trustInfo xmlns=&quot;urn:schemas-microsoft-com:asm.v2&quot;&gt;" />
+      <_GeneratedAppManifestLine Include="    &lt;security&gt;" />
+      <_GeneratedAppManifestLine Include="      &lt;requestedPrivileges xmlns=&quot;urn:schemas-microsoft-com:asm.v3&quot;&gt;" />
+      <_GeneratedAppManifestLine Include="        &lt;requestedExecutionLevel level=&quot;requireAdministrator&quot; uiAccess=&quot;false&quot; /&gt;" />
+      <_GeneratedAppManifestLine Include="      &lt;/requestedPrivileges&gt;" />
+      <_GeneratedAppManifestLine Include="    &lt;/security&gt;" />
+      <_GeneratedAppManifestLine Include="  &lt;/trustInfo&gt;" />
+      <_GeneratedAppManifestLine Include="  &lt;compatibility xmlns=&quot;urn:schemas-microsoft-com:compatibility.v1&quot;&gt;" />
+      <_GeneratedAppManifestLine Include="    &lt;application&gt;" />
+      <_GeneratedAppManifestLine Include="      &lt;supportedOS Id=&quot;{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}&quot; /&gt;" />
+      <_GeneratedAppManifestLine Include="      &lt;supportedOS Id=&quot;{1f676c76-80e1-4239-95bb-83d0f6d0da78}&quot; /&gt;" />
+      <_GeneratedAppManifestLine Include="    &lt;/application&gt;" />
+      <_GeneratedAppManifestLine Include="  &lt;/compatibility&gt;" />
+      <_GeneratedAppManifestLine Include="  &lt;application xmlns=&quot;urn:schemas-microsoft-com:asm.v3&quot;&gt;" />
+      <_GeneratedAppManifestLine Include="    &lt;windowsSettings&gt;" />
+      <_GeneratedAppManifestLine Include="      &lt;dpiAware xmlns=&quot;http://schemas.microsoft.com/SMI/2005/WindowsSettings&quot;&gt;true/pm&lt;/dpiAware&gt;" />
+      <_GeneratedAppManifestLine Include="      &lt;dpiAwareness xmlns=&quot;http://schemas.microsoft.com/SMI/2016/WindowsSettings&quot;&gt;PerMonitorV2&lt;/dpiAwareness&gt;" />
+      <_GeneratedAppManifestLine Include="      &lt;longPathAware xmlns=&quot;http://schemas.microsoft.com/SMI/2016/WindowsSettings&quot;&gt;true&lt;/longPathAware&gt;" />
+      <_GeneratedAppManifestLine Include="    &lt;/windowsSettings&gt;" />
+      <_GeneratedAppManifestLine Include="  &lt;/application&gt;" />
+      <_GeneratedAppManifestLine Include="&lt;/assembly&gt;" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(ApplicationManifest)"
+                      Lines="@(_GeneratedAppManifestLine)"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true"
+                      Encoding="UTF-8" />
+    <Warning Text="app.manifest was not found; generated a default one in obj/. Restore app.manifest at the project root to customize elevation/DPI settings." />
+  </Target>
+
+  <!-- Custom clean: delete obj and bin contents but keep bin/Debug and bin/Release folders -->
+  <Target Name="CustomClean" BeforeTargets="Clean">
+    <ItemGroup>
+      <_ObjFiles Include="$(BaseIntermediateOutputPath)**\*" />
+      <_BinDebugContents Include="$(BaseOutputPath)Debug\**" />
+      <_BinReleaseContents Include="$(BaseOutputPath)Release\**" />
+    </ItemGroup>
+    <RemoveDir Directories="$(BaseIntermediateOutputPath)Debug\" Condition="Exists('$(BaseIntermediateOutputPath)Debug\')" />
+    <RemoveDir Directories="$(BaseIntermediateOutputPath)Release\" Condition="Exists('$(BaseIntermediateOutputPath)Release\')" />
+    <RemoveDir Directories="$(BaseOutputPath)Debug\net10.0-windows\" Condition="Exists('$(BaseOutputPath)Debug\net10.0-windows\')" />
+    <RemoveDir Directories="$(BaseOutputPath)Release\net10.0-windows\" Condition="Exists('$(BaseOutputPath)Release\net10.0-windows\')" />
+    <Delete Files="@(_BinDebugContents)" />
+    <Delete Files="@(_BinReleaseContents)" />
+    <Message Importance="high" Text="Cleaned obj/ and bin/*/ contents, preserved bin/Debug/ and bin/Release/ folders." />
+  </Target>
+
+  <!-- Release: turn the normal build output into one self-contained .exe.
+       .NET can only bundle a single-file app through its publish pipeline, so the
+       Release build runs that bundling step automatically. There is no separate
+       Publish step to invoke, and the app is not launched by the build. -->
+  <Target Name="CreateSingleFileReleaseExe"
+          AfterTargets="Build"
+          Condition="'$(Configuration)'=='Release' and '$(DesignTimeBuild)' != 'true' and '$(_IsPublishing)' != 'true' and '$(SkipReleaseBundle)' != 'true'">
+    <PropertyGroup>
+      <_PublishDir>$(BaseOutputPath)Release\</_PublishDir>
+      <_ReleaseExe>$(_PublishDir)SystemMonitor.exe</_ReleaseExe>
+      <_RspFile>$(IntermediateOutputPath)publish.rsp</_RspFile>
+    </PropertyGroup>
+    <Message Importance="high" Text="Creating single-file Release executable..." />
+    <!-- Write publish arguments to a response file to avoid XML escaping issues. -->
+    <WriteLinesToFile File="$(_RspFile)" Lines="publish&#xA;$(MSBuildProjectFullPath)&#xA;-c&#xA;Release&#xA;-r&#xA;win-x64&#xA;--self-contained&#xA;true&#xA;-p:PublishSingleFile=true&#xA;-p:IncludeNativeLibrariesForSelfExtract=true&#xA;-p:EnableCompressionInSingleFile=true&#xA;-p:PublishDir=$(_PublishDir)&#xA;--no-build&#xA;-v&#xA;q" Overwrite="true" Encoding="Unicode" />
+    <Exec Command="dotnet @&quot;$(_RspFile)&quot;"
+          WorkingDirectory="$(MSBuildProjectDirectory)"
+          IgnoreExitCode="false"
+          StandardOutputImportance="high"
+          StandardErrorImportance="high" />
+    <Message Importance="high" Text="Single-file executable: $(_ReleaseExe)" />
+
+    <!-- Launch the finished single-file app after a successful Release build.
+         'start' returns immediately so the build does not wait for the app to close. -->
+    <Exec Condition="'$(AutoRunReleaseExe)' == 'true'"
+          Command="start &quot;&quot; &quot;$(_ReleaseExe)&quot;"
+          WorkingDirectory="$(MSBuildProjectDirectory)"
+          ContinueOnError="true"
+          StandardOutputImportance="low"
+          StandardErrorImportance="low" />
+    <Message Condition="'$(AutoRunReleaseExe)' == 'true'"
+             Importance="high"
+             Text="Launched $(_ReleaseExe)." />
+  </Target>
+
+</Project>
