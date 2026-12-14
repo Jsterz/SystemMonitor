@@ -306,8 +306,8 @@ public partial class MainWindow : Window
 
   private void UpdateCardLayout()
   {
-    // One long column by default; use a 2x2 grid only when the window is wide
-    // enough, such as when it is maximized.
+    // One long column by default; pair the cards into two rows when the
+    // window is wide enough, such as when it is maximized.
     var useTwoColumns = WindowState == WindowState.Maximized || ActualWidth >= 980;
 
     if (useTwoColumns != _twoColumnLayout)
@@ -318,8 +318,8 @@ public partial class MainWindow : Window
       {
         PlaceCard(GeneralCard, 0, 0, 1, new Thickness(0, 0, 8, 16));
         PlaceCard(OverlayCard, 0, 1, 1, new Thickness(8, 0, 0, 16));
-        PlaceCard(ColorsCard, 1, 0, 2, new Thickness(0, 0, 0, 16));
-        PlaceCard(StatusCard, 2, 0, 2, new Thickness(0, 0, 0, 16));
+        PlaceCard(ColorsCard, 1, 0, 1, new Thickness(0, 0, 8, 16));
+        PlaceCard(StatusCard, 1, 1, 1, new Thickness(8, 0, 0, 16));
       }
       else
       {
@@ -339,39 +339,28 @@ public partial class MainWindow : Window
   private void UpdateCustomizeLayout(bool useTwoColumns)
   {
     // The preview and editing panels live side by side in a single scaled row
-    // that is anchored to the left edge, above the colour selection.
+    // that is anchored to the left edge, above the colour selection. The card
+    // is half width in the two-column layout, so use the compact chip grid.
     Grid.SetRow(CustomizeSwatches, 1);
     Grid.SetRow(CustomizeGroups, 2);
 
     if (useTwoColumns)
     {
-      CustomizeGroupsWide.Visibility = Visibility.Visible;
-      CustomizeGroupsNarrow.Visibility = Visibility.Collapsed;
+      CustomizeGroupsWide.Visibility = Visibility.Collapsed;
+      CustomizeGroupsNarrow.Visibility = Visibility.Visible;
     }
     else
     {
-      CustomizeGroupsWide.Visibility = Visibility.Collapsed;
-      CustomizeGroupsNarrow.Visibility = Visibility.Visible;
+      CustomizeGroupsWide.Visibility = Visibility.Visible;
+      CustomizeGroupsNarrow.Visibility = Visibility.Collapsed;
     }
   }
 
   private void UpdateStatusLayout(bool useTwoColumns)
   {
+    // The Status card is half width in the two-column layout, so stack its
+    // panels there. A full-width card shows them side by side instead.
     if (useTwoColumns)
-    {
-      Grid.SetRow(StatusMetricsPanel, 0);
-      Grid.SetColumn(StatusMetricsPanel, 0);
-      Grid.SetColumnSpan(StatusMetricsPanel, 1);
-      StatusMetricsPanel.Margin = new Thickness(0, 0, 24, 0);
-
-      Grid.SetRow(StatusSensorPanel, 0);
-      Grid.SetColumn(StatusSensorPanel, 1);
-      Grid.SetColumnSpan(StatusSensorPanel, 1);
-      StatusSensorPanel.BorderThickness = new Thickness(1, 0, 0, 0);
-      StatusSensorPanel.Padding = new Thickness(24, 0, 0, 0);
-      StatusSensorPanel.Margin = new Thickness(0);
-    }
-    else
     {
       Grid.SetRow(StatusMetricsPanel, 0);
       Grid.SetColumn(StatusMetricsPanel, 0);
@@ -384,6 +373,20 @@ public partial class MainWindow : Window
       StatusSensorPanel.BorderThickness = new Thickness(0, 1, 0, 0);
       StatusSensorPanel.Padding = new Thickness(0, 14, 0, 0);
       StatusSensorPanel.Margin = new Thickness(0, 14, 0, 0);
+    }
+    else
+    {
+      Grid.SetRow(StatusMetricsPanel, 0);
+      Grid.SetColumn(StatusMetricsPanel, 0);
+      Grid.SetColumnSpan(StatusMetricsPanel, 1);
+      StatusMetricsPanel.Margin = new Thickness(0, 0, 24, 0);
+
+      Grid.SetRow(StatusSensorPanel, 0);
+      Grid.SetColumn(StatusSensorPanel, 1);
+      Grid.SetColumnSpan(StatusSensorPanel, 1);
+      StatusSensorPanel.BorderThickness = new Thickness(1, 0, 0, 0);
+      StatusSensorPanel.Padding = new Thickness(24, 0, 0, 0);
+      StatusSensorPanel.Margin = new Thickness(0);
     }
   }
 
