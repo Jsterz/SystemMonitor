@@ -13,37 +13,29 @@ An always-on-top HUD for PC gaming. Shows CPU, GPU, RAM, temperatures and FPS ov
 ## Quick start
 
 1. `dotnet build -c Release`
-2. Run `bin\Release\SystemMonitor.exe` — it is self-contained, so copy it anywhere.
-3. Right-click the tray icon → **Open SystemMonitor** to change settings.
+2. Run `bin\Release\SystemMonitor.exe`. It is self-contained, so copy it anywhere.
+3. Right-click the tray icon, then **Open SystemMonitor** to change settings.
 
 > Close the app before a Release rebuild. Windows locks the .exe while it is open.
 
 ## What you see
 
-```text
-┌───────────────────────────────┐
-│ CPU  42%  ████░░░░  58°C      │
-│ GPU  97%  ███████░  71°C      │
-│ RAM  12.4 / 32 GB             │
-│ ▁▂▃▅▇▅▃▂▁▄▆█▅▂▁  frame graph │
-│ 144 FPS   avg 139   1% 121    │
-└───────────────────────────────┘
-```
+![Overlay preview](Assets/overlay-preview.png)
 
-- **FPS** — current, ~10 s average, ~60 s 1% low
-- **CPU / GPU / RAM** — usage, temperatures, per-device bars
-- **Graph** — recent frame-time history
-- **Placement** — 9 preset positions, or drag a free **Custom** position
+- **FPS**: current, 10 s average, 60 s 1% low
+- **CPU / GPU / RAM**: usage, temperatures, per-device bars
+- **Graph**: recent frame-time history
+- **Placement**: 9 preset positions, or drag a free **Custom** position
 
 ## Features
 
 - Always-on-top, adjustable opacity, monochrome dark UI
 - Tray based: double-click for Settings, right-click for the menu
-- Multi-monitor — choose where the HUD sits and which display's game is measured
+- Multi-monitor: choose where the HUD sits and which display's game is measured
 - Hotkeys to show/hide, switch monitor and cycle position
 - Click any part of the live preview to change its colour and opacity
 - Start with Windows; single instance (launching again opens Settings)
-- Changes apply immediately — no Save button
+- Changes apply immediately, with no Save button
 
 ## Hotkeys
 
@@ -54,15 +46,15 @@ An always-on-top HUD for PC gaming. Shows CPU, GPU, RAM, temperatures and FPS ov
 | Cycle position | `Ctrl + Shift + 3` |
 | Move a Custom overlay | `Ctrl + Shift` + drag |
 
-To change one: open Settings, click the shortcut box, press the keys. Every hotkey needs at least one modifier (`Ctrl`, `Alt`, `Shift`, `Win`); invalid or duplicate bindings are repaired on load.
+To change one: open Settings, click the shortcut box, press the keys. Every hotkey needs at least one modifier (`Ctrl`, `Alt`, `Shift`, `Win`). Invalid or duplicate bindings are repaired on load.
 
 ## Settings
 
 Open Settings from the tray icon. Changes are saved as you make them.
 
-- **General** — overlay on start, start minimized, start with Windows, close-to-tray, refresh interval (0.5–5 s)
-- **Overlay** — display, data source, position, opacity
-- **Customize** — click the preview, pick a colour chip or swatch, adjust opacity
+- **General**: overlay on start, start minimized, start with Windows, close-to-tray, refresh interval (0.5 to 5 s)
+- **Overlay**: display, data source, position, opacity
+- **Customize**: click the preview, pick a colour chip or swatch, adjust opacity
 
 Close or the window's X exits the app, unless **Minimize to notification area when closing** is enabled.
 
@@ -72,22 +64,13 @@ Close or the window's X exits the app, unless **Minimize to notification area wh
 
 - Main fields: `MonitorDeviceName`, `OverlayCorner`, `OverlayOpacity`, `UpdateIntervalMs`, `HotkeyModifiers` / `HotkeyVirtualKey`, `Colors`
 - Full list: [Models/AppSettings.cs](Models/AppSettings.cs)
-- A corrupt file is preserved as `SystemMonitor.json.corrupt-<timestamp>.bak` and the app starts with defaults
-
-## GitHub scripts
-
-Two double-click scripts in the repo root. Git for Windows is the only requirement.
-
-- `github-backup.bat ["message"]` — commits everything not ignored (see `.gitignore`) and pushes `main`
-- `github-checkout.bat [branch] [url]` — fetches and fast-forward pulls, or checks the repo out into an empty folder
-
-The repository URL is set in both scripts. Over HTTPS, Git Credential Manager handles the GitHub sign-in.
+- A corrupt file is preserved as `SystemMonitor.json.corrupt-<timestamp>.bak`, and the app starts with defaults
 
 ## Requirements and limits
 
-- Windows 10/11; .NET 10 SDK only to build (Release .exe needs no runtime)
+- Windows 10/11. The .NET 10 SDK is only needed to build; the Release .exe needs no runtime
 - Administrator rights for CPU temperatures and ETW FPS capture
-- Exclusive-fullscreen games may cover the overlay — use borderless or windowed mode
+- Exclusive-fullscreen games may cover the overlay. Use borderless or windowed mode
 - The tray icon may sit in the "Show hidden icons" overflow
 
 ## License

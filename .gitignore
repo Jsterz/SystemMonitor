@@ -13,6 +13,9 @@ TestResults/
 SystemMonitor.json
 SystemMonitor.json.corrupt-*.bak
 
+# Local helper scripts (not part of the project)
+github-*.bat
+
 # OS / editor noise
 Thumbs.db
 Desktop.ini
