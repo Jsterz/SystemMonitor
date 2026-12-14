@@ -13,6 +13,9 @@ TestResults/
 SystemMonitor.json
 SystemMonitor.json.corrupt-*.bak
 
+# Local-only test project (not needed to build or run the app)
+/SystemMonitor.Tests/
+
 # Local helper scripts (not part of the project)
 github-*.bat
 

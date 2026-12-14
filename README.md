@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="Assets/gamer-monitor-icon.svg" alt="System Monitor" width="110" />
-</p>
-
 # System Monitor
 
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11-0078D6?logo=windows&logoColor=white)
