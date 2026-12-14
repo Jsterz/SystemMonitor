@@ -12,7 +12,7 @@ An always-on-top HUD for PC gaming. Shows CPU, GPU, RAM, temperatures and FPS ov
 
 ## What you see
 
-![Overlay preview](Assets/overlay-preview.png)
+![Overlay preview](Assets/overlay-screenshot.png)
 
 - **FPS**: current, 10 s average, 60 s 1% low
 - **CPU / GPU / RAM**: usage, temperatures, per-device bars
