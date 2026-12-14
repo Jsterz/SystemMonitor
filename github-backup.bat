@@ -18,7 +18,6 @@ rem
 rem  Environment variables override CONFIG:
 rem    GITHUB_REPO_URL      repository URL, e.g. https://github.com/me/repo.git
 rem    GITHUB_BRANCH        branch for a brand-new repo, e.g. main
-rem    GITHUB_BACKUP_BUNDLE 0 to skip the local bundle backup
 rem    NO_PAUSE=1           do not pause at the end, for scripted runs
 rem
 rem  Behaviour:
@@ -26,19 +25,12 @@ rem    * Not a git repo yet - runs git init, adds the remote below
 rem      or asks for the URL, then makes the first commit.
 rem    * Stages everything that is not ignored, commits if there
 rem      is anything new, and pushes the current branch to origin.
-rem    * Also writes a local git bundle backup to
-rem      ..\Backups\<folder>\backup-<timestamp>.bundle, which is a
-rem      complete copy of the repo that can be cloned back at any
-rem      time, even with no network. Set GITHUB_BACKUP_BUNDLE=0 to
-rem      skip it.
 rem ============================================================
 
 rem ----- CONFIG: edit this one line to your GitHub repository -----
 set "REPO_URL=https://github.com/Jsterz/SystemMonitor.git"
 rem -----------------------------------------------------------------
 
-set "BUNDLE_BACKUP=1"
-if defined GITHUB_BACKUP_BUNDLE set "BUNDLE_BACKUP=%GITHUB_BACKUP_BUNDLE%"
 if defined GITHUB_REPO_URL set "REPO_URL=%GITHUB_REPO_URL%"
 set "INIT_BRANCH=main"
 if defined GITHUB_BRANCH set "INIT_BRANCH=%GITHUB_BRANCH%"
@@ -112,8 +104,6 @@ echo No .gitignore found - creating a basic one so bin\, obj\ and .vs\ are not c
 >>.gitignore echo obj/
 >>.gitignore echo *.user
 >>.gitignore echo SystemMonitor.json
->>.gitignore echo *.bundle
->>.gitignore echo Backups/
 
 :ignore_ok
 for /f "delims=" %%B in ('git branch --show-current') do set "BRANCH=%%B"
@@ -145,32 +135,11 @@ goto after_commit
 echo Nothing new to commit - the working tree is unchanged.
 
 :after_commit
-if "%BUNDLE_BACKUP%"=="0" goto bundle_done
-set "REPO_PATH=%~dp0"
-if "%REPO_PATH:~-1%"=="\" set "REPO_PATH=%REPO_PATH:~0,-1%"
-for %%I in ("%REPO_PATH%") do set "REPO_NAME=%%~nxI"
-set "BUNDLE_DIR=%REPO_PATH%\..\Backups\%REPO_NAME%"
-if exist "%BUNDLE_DIR%" goto bundle_dir_ok
-mkdir "%BUNDLE_DIR%"
-if errorlevel 1 goto command_failed
-
-:bundle_dir_ok
-for /f "delims=" %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss" 2^>nul') do set "BTS=%%T"
-if not defined BTS set "BTS=backup"
-git bundle create "%BUNDLE_DIR%\backup-%BTS%.bundle" --all
-if errorlevel 1 goto bundle_failed
-echo Local bundle backup created in %BUNDLE_DIR%
-goto bundle_done
-
-:bundle_failed
-echo Warning: the local bundle backup failed - continuing with the push to GitHub.
-
-:bundle_done
 if defined SKIP_PUSH goto push_skipped
 echo Pushing '%BRANCH%' to origin...
 git push -u origin "%BRANCH%"
 if not errorlevel 1 goto push_ok
-echo [ERROR] Push failed. Your commits are saved locally and in the bundle above.
+echo [ERROR] Push failed. Your commits are saved locally in this repo.
 echo Common causes: not signed in to GitHub over HTTPS, a missing SSH key,
 echo or origin has newer commits, in which case pull or rebase manually first.
 set "EXITCODE=1"

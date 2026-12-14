@@ -13,10 +13,6 @@ TestResults/
 SystemMonitor.json
 SystemMonitor.json.corrupt-*.bak
 
-# Local backups created by github-backup.bat
-Backups/
-*.bundle
-
 # OS / editor noise
 Thumbs.db
 Desktop.ini

@@ -69,10 +69,10 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 ## GitHub checkout & backup scripts
 
 Two double-click batch scripts in the repo root (only Git for Windows is required; `gh` is not needed):
-- `github-backup.bat ["commit message"]` — stages everything not ignored (see `.gitignore`), commits (a timestamped message is used when none is given), writes a local git bundle to `..\Backups\<folder>\backup-<timestamp>.bundle`, and pushes the current branch to `origin`. On first run, when there is no `.git` yet, it initialises the repo and asks for the GitHub URL.
+- `github-backup.bat ["commit message"]` — stages everything not ignored (see `.gitignore`), commits (a timestamped message is used when none is given), and pushes the current branch to `origin`. On first run, when there is no `.git` yet, it initialises the repo and asks for the GitHub URL.
 - `github-checkout.bat [branch] [repo-url]` — in an existing repo it fetches, switches branch and fast-forward pulls (it refuses to run with uncommitted changes, so back up first); in an empty folder it checks the repo out into that folder; in a folder of files without `.git` it initialises git and checks out after asking, since tracked files will be overwritten.
 
-Before first use, set the real values on the `REPO_URL` line at the top of each script, or pass them as arguments / environment variables (`GITHUB_REPO_URL`, `GITHUB_BRANCH`; set `GITHUB_BACKUP_BUNDLE=0` to skip the local bundle). Over HTTPS, Git's Credential Manager sign-in prompt handles the GitHub login.
+Before first use, set the real values on the `REPO_URL` line at the top of each script, or pass them as arguments / environment variables (`GITHUB_REPO_URL`, `GITHUB_BRANCH`). Over HTTPS, Git's Credential Manager sign-in prompt handles the GitHub login.
 
 ## Settings window
 
