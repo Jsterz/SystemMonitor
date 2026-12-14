@@ -433,11 +433,11 @@
                        Grid.ColumnSpan="2"
                        Stretch="Uniform"
                        StretchDirection="DownOnly"
-                       HorizontalAlignment="Left"
+                       HorizontalAlignment="Center"
                        VerticalAlignment="Top">
                 <!-- Preview and editor share one scaled row so they stay the
-                     same size and sit together at the left edge, above the
-                     colour swatches. -->
+                     same size and sit together, centred above the swatches
+                     whenever the card has room to spare. -->
                 <Grid>
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -445,7 +445,8 @@
                   </Grid.ColumnDefinitions>
 
                 <!-- Exact copy of the overlay layout at its 330px design size -->
-                <Border Grid.Column="0"
+                <Border x:Name="CustomizePreview"
+                        Grid.Column="0"
                         Width="330"
                         Margin="0,0,16,0"
                         Background="{Binding PreviewBackgroundBrush}"
@@ -777,7 +778,7 @@
                 <Border x:Name="CustomizeEditing"
                         Grid.Column="1"
                         Width="330"
-                        Height="162"
+                        Height="{Binding ActualHeight, ElementName=CustomizePreview}"
                         Background="{StaticResource Surface2Brush}"
                         BorderBrush="{StaticResource BorderBrush}"
                         BorderThickness="1"
@@ -861,6 +862,7 @@
                     Grid.Row="1"
                     Grid.Column="0"
                     Grid.ColumnSpan="2"
+                    HorizontalAlignment="Center"
                     Margin="0,14,0,0">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
