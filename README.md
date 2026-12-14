@@ -58,14 +58,6 @@ Open Settings from the tray icon. Changes are saved as you make them.
 
 Close or the window's X exits the app, unless **Minimize to notification area when closing** is enabled.
 
-## Settings file
-
-`SystemMonitor.json` lives next to the .exe. Copy the .exe and .json together to move your setup.
-
-- Main fields: `MonitorDeviceName`, `OverlayCorner`, `OverlayOpacity`, `UpdateIntervalMs`, `HotkeyModifiers` / `HotkeyVirtualKey`, `Colors`
-- Full list: [Models/AppSettings.cs](Models/AppSettings.cs)
-- A corrupt file is preserved as `SystemMonitor.json.corrupt-<timestamp>.bak`, and the app starts with defaults
-
 ## Requirements and limits
 
 - Windows 10/11. The .NET 10 SDK is only needed to build; the Release .exe needs no runtime

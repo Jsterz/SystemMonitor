@@ -26,7 +26,9 @@
     <BaseIntermediateOutputPath>obj\</BaseIntermediateOutputPath>
     <BaseOutputPath>bin\</BaseOutputPath>
 
-    <!-- Release single-file settings (applied by the build target below) -->
+    <!-- Release output: self-contained, single-file and compressed.
+         Compression shrinks the exe from about 185 MB to about 80 MB, and
+         self-contained means no .NET runtime has to be installed on the PC. -->
     <PublishSingleFile Condition="'$(Configuration)'=='Release'">true</PublishSingleFile>
     <SelfContained Condition="'$(Configuration)'=='Release'">true</SelfContained>
     <RuntimeIdentifier Condition="'$(Configuration)'=='Release'">win-x64</RuntimeIdentifier>
@@ -35,7 +37,6 @@
     <PublishReadyToRun Condition="'$(Configuration)'=='Release'">false</PublishReadyToRun>
     <PublishTrimmed Condition="'$(Configuration)'=='Release'">false</PublishTrimmed>
     <EnableCompressionInSingleFile Condition="'$(Configuration)'=='Release'">true</EnableCompressionInSingleFile>
-    <IncludeAllContentForSelfExtract Condition="'$(Configuration)'=='Release'">true</IncludeAllContentForSelfExtract>
 
     <!-- Keep the Release output to a single executable (no .pdb next to it) -->
     <DebugType Condition="'$(Configuration)'=='Release'">none</DebugType>

@@ -75,12 +75,7 @@ public static class StartupService
             "dotnet",
             StringComparison.OrdinalIgnoreCase))
     {
-      var assemblyPath = Assembly.GetEntryAssembly()?.Location;
-      if (string.IsNullOrWhiteSpace(assemblyPath) || !File.Exists(assemblyPath))
-      {
-        assemblyPath = Path.Combine(AppContext.BaseDirectory, "SystemMonitor.dll");
-      }
-
+      var assemblyPath = Path.Combine(AppContext.BaseDirectory, "SystemMonitor.dll");
       if (!File.Exists(assemblyPath))
       {
         throw new InvalidOperationException("The application assembly could not be located.");
