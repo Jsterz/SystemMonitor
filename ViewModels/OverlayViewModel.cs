@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Media;
 using SystemMonitor.Models;
@@ -13,6 +14,9 @@ public sealed class OverlayViewModel : ObservableObject
   private const int StaleFpsClearThreshold = 5;
 
   private readonly List<double> _fpsHistory = new(FpsHistoryCapacity);
+  private readonly ObservableCollection<OverlayItemViewModel> _items = new();
+  private readonly Dictionary<string, OverlayItemViewModel> _itemsById = new(StringComparer.Ordinal);
+  private SystemSnapshot _lastSnapshot = CreateSampleSnapshot();
   private PointCollection _fpsHistoryPoints = new();
 
   // Consecutive updates without a usable FPS sample; see UpdateFpsHistory.
@@ -68,6 +72,82 @@ public sealed class OverlayViewModel : ObservableObject
   {
     ApplyColors(new OverlayColors());
   }
+
+  /// <summary>Enabled overlay items in catalogue (display) order.</summary>
+  public ObservableCollection<OverlayItemViewModel> Items => _items;
+
+  /// <summary>
+  /// Rebuilds the enabled item list and applies each item's per-item font
+  /// style. Used by both the overlay window and the Customize preview.
+  /// </summary>
+  public void ApplyItems(IReadOnlyDictionary<string, OverlayItemSettings>? settings)
+  {
+    var normalized = OverlayItemCatalog.Normalize(settings);
+    _items.Clear();
+    _itemsById.Clear();
+
+    foreach (var definition in OverlayItemCatalog.Definitions)
+    {
+      if (!normalized[definition.Id].Enabled)
+      {
+        continue;
+      }
+
+      var item = new OverlayItemViewModel(definition, normalized[definition.Id]);
+      _items.Add(item);
+      _itemsById[definition.Id] = item;
+    }
+
+    UpdateItemPalettes();
+    UpdateItemValues(_lastSnapshot);
+  }
+
+  /// <summary>Feeds sample values into the preview model (including a shaped FPS sparkline).</summary>
+  public void LoadSample()
+  {
+    _fpsHistory.Clear();
+    _updatesWithoutFps = 0;
+
+    foreach (var value in new double[] { 118, 124, 132, 128, 136, 142, 138, 144, 141, 148, 144, 146 })
+    {
+      _fpsHistory.Add(value);
+    }
+
+    FpsHistoryPoints = BuildFpsHistoryPoints();
+    Update(CreateSampleSnapshot());
+  }
+
+  public static SystemSnapshot CreateSampleSnapshot() => new()
+  {
+    CpuUsagePercent = 42,
+    CpuTempC = 65,
+    CpuClockMhz = 4850,
+    CpuName = "AMD Ryzen 7 9800X3D",
+    GpuUsagePercent = 58,
+    GpuTempC = 54,
+    GpuClockMhz = 2640,
+    GpuVramUsedMb = 8420,
+    GpuVramTotalMb = 16303,
+    GpuVramTempC = 68,
+    GpuFanRpm = 1420,
+    GpuName = "NVIDIA GeForce RTX 5070 Ti",
+    GpuIsIntegrated = false,
+    FanRpm = 1180,
+    RamUsedGb = 18.2,
+    RamTotalGb = 32,
+    RamSpeedMhz = 6000,
+    FpsCurrent = 144,
+    FpsAverage = 140,
+    FpsOnePercentLow = 96,
+    FpsProcessName = "game.exe",
+    HardwareStatus = "Hardware sensors connected.",
+    FpsStatus = "FPS capture active.",
+    Gpus = new[]
+    {
+      new GpuStats("NVIDIA GeForce RTX 5070 Ti", false, 58, 54, 2640, 8420, 16303, 1420),
+      new GpuStats("AMD Radeon(TM) Graphics", true, 12, 48, 1800, 512, 2048, null)
+    }
+  };
 
   public string FpsText
   {
@@ -245,6 +325,26 @@ public sealed class OverlayViewModel : ObservableObject
     CpuTempBrush = TemperatureBrush(_cpuTempC);
     GpuTempBrush = TemperatureBrush(_gpuTempC);
     FpsBrush = _hasFps ? _accentBrush : _headingBrush;
+
+    UpdateItemPalettes();
+    UpdateItemValues(_lastSnapshot);
+  }
+
+  private void UpdateItemPalettes()
+  {
+    foreach (var item in _items)
+    {
+      item.ApplyPalette(
+          _headingBrush,
+          _valueBrush,
+          _accentBrush,
+          _cpuBarBrush,
+          _gpuBarBrush,
+          _ramBarBrush,
+          _graphBrush,
+          _panelBrush,
+          _barTrackBrush);
+    }
   }
 
   public void Update(SystemSnapshot snapshot)
@@ -307,7 +407,157 @@ public sealed class OverlayViewModel : ObservableObject
       _lastRamSpeedMhz = snapshot.RamSpeedMhz;
       RamModelText = FormatRamModelText(snapshot.RamSpeedMhz);
     }
+
+    _lastSnapshot = snapshot;
+    UpdateItemValues(snapshot);
   }
+
+  private void UpdateItemValues(SystemSnapshot snapshot)
+  {
+    if (_items.Count == 0)
+    {
+      return;
+    }
+
+    var gpu2 = snapshot.Gpus is { Count: > 1 } ? snapshot.Gpus[1] : null;
+
+    foreach (var item in _items)
+    {
+      item.ResetValueBrush(_valueBrush);
+
+      switch (item.Id)
+      {
+        case "fps":
+          item.SetFps(FpsText, AverageText, LowText, FpsHistoryPoints, FpsBrush);
+          break;
+
+        case "cpu":
+          item.SetBarRow(
+              CpuModelText,
+              CpuUsageText,
+              CpuTempText,
+              TemperatureBrush(snapshot.CpuTempC),
+              CpuValue);
+          break;
+
+        case "gpu":
+          item.SetBarRow(
+              GpuModelText,
+              GpuUsageText,
+              GpuTempText,
+              TemperatureBrush(snapshot.GpuTempC),
+              GpuValue);
+          break;
+
+        case "ram":
+          item.SetBarRow(RamModelText, RamText, null, _valueBrush, RamValue);
+          break;
+
+        case "target":
+          item.SetValue(ProcessLabel, null, _valueBrush, _valueBrush);
+          break;
+
+        case "cpu.temp":
+          item.SetValue(CpuTempText, null, TemperatureBrush(snapshot.CpuTempC), _valueBrush);
+          break;
+
+        case "cpu.clock":
+          item.SetValue(FormatClock(snapshot.CpuClockMhz), null, _valueBrush, _valueBrush);
+          break;
+
+        case "fan":
+          item.SetValue(FormatRpm(snapshot.FanRpm), null, _valueBrush, _valueBrush);
+          break;
+
+        case "gpu.temp":
+          item.SetValue(GpuTempText, null, TemperatureBrush(snapshot.GpuTempC), _valueBrush);
+          break;
+
+        case "gpu.clock":
+          item.SetValue(FormatClock(snapshot.GpuClockMhz), null, _valueBrush, _valueBrush);
+          break;
+
+        case "gpu.vram":
+          item.SetBarRow(
+              GpuModelText,
+              FormatVram(snapshot.GpuVramUsedMb, snapshot.GpuVramTotalMb),
+              null,
+              _valueBrush,
+              VramPercent(snapshot.GpuVramUsedMb, snapshot.GpuVramTotalMb));
+          break;
+
+        case "gpu.vramtemp":
+          item.SetValue(
+              FormatTemperature(snapshot.GpuVramTempC),
+              null,
+              TemperatureBrush(snapshot.GpuVramTempC),
+              _valueBrush);
+          break;
+
+        case "gpu.fan":
+          item.SetValue(FormatRpm(snapshot.GpuFanRpm), null, _valueBrush, _valueBrush);
+          break;
+
+        case "gpu2.usage":
+          item.SetBarRow(
+              gpu2 is null ? "--" : ShortenGpuModel(gpu2.Name),
+              gpu2?.UsagePercent is { } u2 ? $"{u2:0}%" : "--",
+              null,
+              _valueBrush,
+              gpu2?.UsagePercent ?? 0);
+          break;
+
+        case "gpu2.temp":
+          item.SetValue(
+              FormatTemperature(gpu2?.TempC),
+              null,
+              TemperatureBrush(gpu2?.TempC),
+              _valueBrush);
+          break;
+
+        case "gpu2.clock":
+          item.SetValue(FormatClock(gpu2?.ClockMhz), null, _valueBrush, _valueBrush);
+          break;
+
+        case "gpu2.vram":
+          item.SetBarRow(
+              gpu2 is null ? "--" : ShortenGpuModel(gpu2.Name),
+              FormatVram(gpu2?.VramUsedMb, gpu2?.VramTotalMb),
+              null,
+              _valueBrush,
+              VramPercent(gpu2?.VramUsedMb, gpu2?.VramTotalMb));
+          break;
+
+        case "gpu2.fan":
+          item.SetValue(FormatRpm(gpu2?.FanRpm), null, _valueBrush, _valueBrush);
+          break;
+      }
+    }
+  }
+
+  private static string FormatClock(double? mhz) =>
+      mhz.HasValue ? $"{mhz.Value / 1000.0:0.00} GHz" : "--";
+
+  private static string FormatRpm(double? rpm) =>
+      rpm.HasValue ? $"{rpm.Value:0} RPM" : "--";
+
+  private static string FormatVram(double? usedMb, double? totalMb)
+  {
+    if (usedMb is not > 0 || totalMb is not > 0)
+    {
+      return "--";
+    }
+
+    var usedGb = usedMb.Value / 1024.0;
+    var totalGb = totalMb.Value / 1024.0;
+    var percent = Math.Clamp(usedMb.Value / totalMb.Value * 100.0, 0, 100);
+    return $"{usedGb:0.0}/{totalGb:0.0} GB · {percent:0}%";
+  }
+
+  private static double VramPercent(double? usedMb, double? totalMb) =>
+      usedMb is > 0 && totalMb is > 0
+          ? Math.Clamp(usedMb.Value / totalMb.Value * 100.0, 0, 100)
+          : 0;
 
   private static string FormatFps(double? value) =>
       value.HasValue && value.Value > 0 ? $"{value.Value:0}" : "--";

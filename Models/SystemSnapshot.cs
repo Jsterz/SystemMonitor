@@ -8,16 +8,34 @@ public sealed class SystemSnapshot
 
   public double? CpuTempC { get; init; }
 
+  public double? CpuClockMhz { get; init; }
+
   public string? CpuName { get; init; }
 
   public double? GpuUsagePercent { get; init; }
 
   public double? GpuTempC { get; init; }
 
+  public double? GpuClockMhz { get; init; }
+
+  public double? GpuVramUsedMb { get; init; }
+
+  public double? GpuVramTotalMb { get; init; }
+
+  public double? GpuVramTempC { get; init; }
+
+  public double? GpuFanRpm { get; init; }
+
   public string? GpuName { get; init; }
 
   /// <summary>True when <see cref="GpuName"/> is integrated graphics (iGPU), not a discrete card.</summary>
   public bool GpuIsIntegrated { get; init; }
+
+  /// <summary>System / motherboard / GPU fan speed in RPM, when a fan sensor is available.</summary>
+  public double? FanRpm { get; init; }
+
+  /// <summary>All detected GPUs, for multi-GPU overlay items.</summary>
+  public IReadOnlyList<GpuStats> Gpus { get; init; } = Array.Empty<GpuStats>();
 
   public double RamUsedGb { get; init; }
 

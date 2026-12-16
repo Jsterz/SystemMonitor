@@ -3,10 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:SystemMonitor.ViewModels"
         Title="System Monitor"
-        Width="620"
-        Height="960"
-        MinWidth="560"
-        MinHeight="640"
+        Width="920"
+        Height="820"
+        MinWidth="760"
+        MinHeight="620"
         Background="{StaticResource AppBackgroundBrush}"
         WindowStartupLocation="Manual"
         ResizeMode="CanResize"
@@ -31,1012 +31,912 @@
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
 
-    <!-- Colour chip used by every group in the Customize card -->
+    <!-- Compact colour chip used by the Customize card. Labels wrap instead
+         of truncating so every item stays readable in the responsive grid. -->
     <DataTemplate x:Key="ColorChipTemplate">
       <Button Style="{StaticResource ColorChipButton}"
+              Padding="4,6"
               Tag="{Binding Target}"
               Click="ColorChip_Click"
-              ToolTip="Select this colour to edit">
-        <Grid>
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-          </Grid.ColumnDefinitions>
-
-          <Border Width="18"
-                  Height="18"
+              ToolTip="{Binding Label}">
+        <StackPanel HorizontalAlignment="Stretch" VerticalAlignment="Center">
+          <Border Width="20"
+                  Height="20"
                   CornerRadius="4"
                   BorderBrush="{StaticResource BorderBrush}"
                   BorderThickness="1"
-                  VerticalAlignment="Center"
-                  Margin="0,0,10,0">
+                  HorizontalAlignment="Center"
+                  Margin="0,0,0,5">
             <Grid>
               <Border Background="{StaticResource CheckerboardBrush}" CornerRadius="3" />
               <Border Background="{Binding Brush}" CornerRadius="3" />
             </Grid>
           </Border>
 
-          <StackPanel Grid.Column="1"
-                      Orientation="Horizontal"
-                      VerticalAlignment="Center">
-            <TextBlock Text="{Binding Label}"
-                       FontSize="12"
-                       Foreground="{StaticResource TextBrush}" />
-            <TextBlock Text="{Binding Note}"
-                       FontSize="10"
-                       Foreground="{StaticResource TextMutedBrush}"
-                       VerticalAlignment="Center"
-                       Margin="6,0,0,0" />
-          </StackPanel>
-
-          <TextBlock Grid.Column="2"
-                     Text="{Binding DisplayHex}"
-                     FontFamily="{StaticResource MonoFont}"
-                     FontSize="10"
-                     Foreground="{StaticResource TextMutedBrush}"
-                     VerticalAlignment="Center"
-                     Margin="8,0,0,0" />
-        </Grid>
+          <TextBlock Text="{Binding Label}"
+                     FontSize="11"
+                     LineHeight="14"
+                     TextAlignment="Center"
+                     TextWrapping="Wrap"
+                     Foreground="{StaticResource TextBrush}" />
+          <TextBlock Text="{Binding Note}"
+                     FontSize="9"
+                     LineHeight="12"
+                     TextAlignment="Center"
+                     TextWrapping="Wrap"
+                     Foreground="{StaticResource TextMutedBrush}" />
+        </StackPanel>
       </Button>
+    </DataTemplate>
+
+    <!-- One selectable overlay item in the Customize add/remove list -->
+    <DataTemplate x:Key="OverlayItemListTemplate">
+      <Grid ToolTip="{Binding Group}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <CheckBox Grid.Column="0"
+                  IsChecked="{Binding Enabled, Mode=TwoWay}"
+                  VerticalAlignment="Center"
+                  Margin="0,0,8,0"
+                  ToolTip="Show this item in the overlay" />
+        <TextBlock Grid.Column="1"
+                   Text="{Binding Label}"
+                   FontSize="12"
+                   TextWrapping="Wrap"
+                   VerticalAlignment="Center" />
+      </Grid>
     </DataTemplate>
   </Window.Resources>
 
   <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="200" />
+      <ColumnDefinition Width="*" />
+    </Grid.ColumnDefinitions>
     <Grid.RowDefinitions>
-      <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <!-- Header -->
-    <Border Grid.Row="0"
-            Margin="26,22,26,0"
+    <!-- Side menu: Settings / Customization / About -->
+    <Border Grid.Column="0"
+            Grid.RowSpan="2"
+            Background="{StaticResource SurfaceBrush}"
             BorderBrush="{StaticResource BorderBrush}"
-            BorderThickness="0,0,0,1"
-            Padding="0,0,0,16">
-      <StackPanel>
-        <TextBlock Text="System Monitor" FontSize="26" FontWeight="Bold" />
-        <TextBlock Text="Gaming performance overlay"
+            BorderThickness="0,0,1,0"
+            Padding="18,24,18,18">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Margin="4,0,0,28">
+          <TextBlock Text="System Monitor" FontSize="19" FontWeight="Bold" />
+          <TextBlock Text="Gaming performance overlay"
+                     Style="{StaticResource MutedText}"
+                     FontSize="11"
+                     Margin="0,4,0,0" />
+        </StackPanel>
+
+        <TextBlock DockPanel.Dock="Bottom"
+                   Text="{Binding AppVersionText}"
                    Style="{StaticResource MutedText}"
-                   Margin="0,4,0,0" />
-      </StackPanel>
+                   FontSize="10"
+                   Margin="4,0,0,0" />
+
+        <StackPanel>
+          <RadioButton x:Name="SettingsTabButton"
+                       GroupName="Nav"
+                       Content="Settings"
+                       Style="{StaticResource NavButton}"
+                       IsChecked="True"
+                       Tag="Settings"
+                       Checked="Nav_Checked" />
+          <RadioButton x:Name="CustomizeTabButton"
+                       GroupName="Nav"
+                       Content="Customization"
+                       Style="{StaticResource NavButton}"
+                       Tag="Customize"
+                       Checked="Nav_Checked" />
+          <RadioButton x:Name="AboutTabButton"
+                       GroupName="Nav"
+                       Content="About"
+                       Style="{StaticResource NavButton}"
+                       Tag="About"
+                       Checked="Nav_Checked" />
+        </StackPanel>
+      </DockPanel>
     </Border>
 
-    <!-- Content -->
-    <ScrollViewer Grid.Row="1"
-                  Margin="26,16,26,0"
-                  VerticalScrollBarVisibility="Auto"
-                  HorizontalScrollBarVisibility="Disabled">
-      <Grid x:Name="CardsGrid" Margin="0,0,0,8">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="*" />
-          <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
+    <!-- Content host: pages slide out/in on tab change -->
+    <Grid x:Name="ContentHost"
+          Grid.Column="1"
+          Grid.Row="0"
+          Margin="26,22,26,0"
+          ClipToBounds="True">
 
-        <!-- General: startup options and hotkeys -->
-        <Border x:Name="GeneralCard"
-                Grid.Row="0"
-                Grid.Column="0"
-                Grid.ColumnSpan="2"
-                Style="{StaticResource Card}"
-                Margin="0,0,0,16">
-          <StackPanel>
-            <TextBlock Text="General" Style="{StaticResource SectionTitle}" />
+      <!-- Settings page (default landing) -->
+      <Grid x:Name="SettingsPage" Visibility="Visible">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+          <Grid x:Name="CardsGrid" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
 
-            <CheckBox Content="Start with Windows"
-                      IsChecked="{Binding StartWithWindows, Mode=TwoWay}"
-                      IsEnabled="{Binding IsApplyingStartupSetting, Converter={StaticResource InverseBool}}"
-                      Margin="0,0,0,12" />
-            <CheckBox Content="Start minimized to the notification area"
-                      IsChecked="{Binding StartMinimized, Mode=TwoWay}"
-                      Margin="0,0,0,12" />
-            <CheckBox Content="Show overlay when System Monitor starts"
-                      IsChecked="{Binding ShowOverlayOnStart, Mode=TwoWay}"
-                      Margin="0,0,0,12" />
-            <CheckBox Content="Minimize to the notification area when closing"
-                      IsChecked="{Binding MinimizeOnClose, Mode=TwoWay}"
-                      Margin="0,0,0,12"
-                      ToolTip="When off, closing this window exits System Monitor completely." />
-            <StackPanel>
-              <CheckBox Content="Hide overlay when mouse hover over"
-                        IsChecked="{Binding HideOverlayOnHover, Mode=TwoWay}"
-                        VerticalAlignment="Center"
-                        Margin="0,0,0,8"
-                        ToolTip="Moving the mouse over the overlay fades it out over the fade-out time so you can see and click what is behind. When the mouse leaves, it fades back in over the fade-in time. 0 in either box acts instantly in that direction." />
-              <StackPanel Orientation="Horizontal"
-                          Margin="24,0,0,0"
-                          VerticalAlignment="Center">
-                <TextBox x:Name="HideOverlayFadeAwayBox"
-                         Width="72"
-                         Height="28"
-                         MaxLength="6"
-                         Padding="8,4"
-                         VerticalAlignment="Center"
-                         Text="{Binding HideOverlayFadeAwayMs, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
-                         IsEnabled="{Binding HideOverlayOnHover}"
-                         PreviewTextInput="HideOverlayFadeBox_PreviewTextInput"
-                         ToolTip="Fade out time in milliseconds. 0 hides immediately." />
-                <TextBlock Text="ms fade out,"
-                           Style="{StaticResource FieldLabel}"
-                           VerticalAlignment="Center"
-                           Margin="6,0,0,0" />
-                <TextBox x:Name="HideOverlayReappearDelayBox"
-                         Width="72"
-                         Height="28"
-                         MaxLength="6"
-                         Padding="8,4"
-                         Margin="8,0,0,0"
-                         VerticalAlignment="Center"
-                         Text="{Binding HideOverlayReappearDelayMs, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
-                         IsEnabled="{Binding HideOverlayOnHover}"
-                         PreviewTextInput="HideOverlayFadeBox_PreviewTextInput"
-                         ToolTip="Fade in time in milliseconds. 0 reappears immediately." />
-                <TextBlock Text="ms fade in"
-                           Style="{StaticResource FieldLabel}"
-                           VerticalAlignment="Center"
-                           Margin="6,0,0,0" />
-              </StackPanel>
-            </StackPanel>
+            <!-- General: startup options and hotkeys -->
+            <Border x:Name="GeneralCard"
+                    Grid.Row="0"
+                    Grid.Column="0"
+                    Grid.ColumnSpan="2"
+                    Style="{StaticResource Card}"
+                    Margin="0,0,0,16">
+              <StackPanel>
+                <TextBlock Text="General" Style="{StaticResource SectionTitle}" />
 
-            <Grid Margin="0,12,0,0">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="150" />
-                <ColumnDefinition Width="*" />
-              </Grid.ColumnDefinitions>
-              <TextBlock Grid.Column="0" Text="Update interval"
-                         Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
-              <ComboBox Grid.Column="1"
-                        ItemsSource="{Binding UpdateIntervalOptions}"
-                        SelectedValuePath="Milliseconds"
-                        SelectedValue="{Binding UpdateIntervalMs, Mode=TwoWay}"
-                        DisplayMemberPath="Label"
-                        VerticalAlignment="Center"
-                        ToolTip="How often CPU, GPU, RAM and FPS readings refresh. Lower is more responsive but uses slightly more CPU." />
-            </Grid>
+                <CheckBox Content="Start with Windows"
+                          IsChecked="{Binding StartWithWindows, Mode=TwoWay}"
+                          IsEnabled="{Binding IsApplyingStartupSetting, Converter={StaticResource InverseBool}}"
+                          Margin="0,0,0,12" />
+                <CheckBox Content="Start minimized to the notification area"
+                          IsChecked="{Binding StartMinimized, Mode=TwoWay}"
+                          Margin="0,0,0,12" />
+                <CheckBox Content="Show overlay when System Monitor starts"
+                          IsChecked="{Binding ShowOverlayOnStart, Mode=TwoWay}"
+                          Margin="0,0,0,12" />
+                <CheckBox Content="Minimize to the notification area when closing"
+                          IsChecked="{Binding MinimizeOnClose, Mode=TwoWay}"
+                          Margin="0,0,0,12"
+                          ToolTip="When off, closing this window exits System Monitor completely." />
+                <StackPanel>
+                  <CheckBox Content="Hide overlay when mouse hover over"
+                            IsChecked="{Binding HideOverlayOnHover, Mode=TwoWay}"
+                            VerticalAlignment="Center"
+                            Margin="0,0,0,8"
+                            ToolTip="Moving the mouse over the overlay fades it out over the fade-out time so you can see and click what is behind. When the mouse leaves, it fades back in over the fade-in time. 0 in either box acts instantly in that direction." />
+                  <StackPanel Orientation="Horizontal"
+                              Margin="24,0,0,0"
+                              VerticalAlignment="Center">
+                    <TextBox x:Name="HideOverlayFadeAwayBox"
+                             Width="72"
+                             Height="28"
+                             MaxLength="6"
+                             Padding="8,4"
+                             VerticalAlignment="Center"
+                             Text="{Binding HideOverlayFadeAwayMs, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                             IsEnabled="{Binding HideOverlayOnHover}"
+                             PreviewTextInput="HideOverlayFadeBox_PreviewTextInput"
+                             ToolTip="Fade out time in milliseconds. 0 hides immediately." />
+                    <TextBlock Text="ms fade out,"
+                               Style="{StaticResource FieldLabel}"
+                               VerticalAlignment="Center"
+                               Margin="6,0,0,0" />
+                    <TextBox x:Name="HideOverlayReappearDelayBox"
+                             Width="72"
+                             Height="28"
+                             MaxLength="6"
+                             Padding="8,4"
+                             Margin="8,0,0,0"
+                             VerticalAlignment="Center"
+                             Text="{Binding HideOverlayReappearDelayMs, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                             IsEnabled="{Binding HideOverlayOnHover}"
+                             PreviewTextInput="HideOverlayFadeBox_PreviewTextInput"
+                             ToolTip="Fade in time in milliseconds. 0 reappears immediately." />
+                    <TextBlock Text="ms fade in"
+                               Style="{StaticResource FieldLabel}"
+                               VerticalAlignment="Center"
+                               Margin="6,0,0,0" />
+                  </StackPanel>
+                </StackPanel>
 
-            <Border Height="1"
-                    Background="{StaticResource BorderBrush}"
-                    Margin="0,16,0,16" />
-
-            <TextBlock Text="Hotkeys" Style="{StaticResource SubsectionTitle}" />
-
-            <Grid Margin="0,0,0,10">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="150" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <TextBlock Grid.Column="0" Text="Show / hide overlay"
-                         Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
-              <TextBox Grid.Column="1"
-                       x:Name="HotkeyBox"
-                       Style="{StaticResource HotkeyBox}"
-                       Text="{Binding HotkeyText, Mode=OneWay}"
-                       PreviewKeyDown="HotkeyBox_PreviewKeyDown"
-                       GotKeyboardFocus="HotkeyBox_GotKeyboardFocus"
-                       Margin="0,0,8,0"
-                       VerticalAlignment="Center" />
-              <Button Grid.Column="2"
-                      Content="Reset"
-                      Style="{StaticResource SettingsButton}"
-                      Click="ResetHotkey_Click"
-                      VerticalAlignment="Center" />
-            </Grid>
-
-            <Grid Margin="0,0,0,10">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="150" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <TextBlock Grid.Column="0" Text="Switch monitor"
-                         Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
-              <TextBox Grid.Column="1"
-                       x:Name="MonitorHotkeyBox"
-                       Style="{StaticResource HotkeyBox}"
-                       Text="{Binding MonitorHotkeyText, Mode=OneWay}"
-                       PreviewKeyDown="MonitorHotkeyBox_PreviewKeyDown"
-                       GotKeyboardFocus="HotkeyBox_GotKeyboardFocus"
-                       Margin="0,0,8,0"
-                       VerticalAlignment="Center"
-                       ToolTip="Cycle the overlay across your displays." />
-              <Button Grid.Column="2"
-                      Content="Reset"
-                      Style="{StaticResource SettingsButton}"
-                      Click="ResetMonitorHotkey_Click"
-                      VerticalAlignment="Center" />
-            </Grid>
-
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="150" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <TextBlock Grid.Column="0" Text="Switch position"
-                         Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
-              <TextBox Grid.Column="1"
-                       x:Name="PositionHotkeyBox"
-                       Style="{StaticResource HotkeyBox}"
-                       Text="{Binding PositionHotkeyText, Mode=OneWay}"
-                       PreviewKeyDown="PositionHotkeyBox_PreviewKeyDown"
-                       GotKeyboardFocus="HotkeyBox_GotKeyboardFocus"
-                       Margin="0,0,8,0"
-                       VerticalAlignment="Center"
-                       ToolTip="Cycle the overlay through its preset positions: Top left, Top center, Top right, Middle left, Center, Middle right, Bottom left, Bottom center, Bottom right." />
-              <Button Grid.Column="2"
-                      Content="Reset"
-                      Style="{StaticResource SettingsButton}"
-                      Click="ResetPositionHotkey_Click"
-                      VerticalAlignment="Center" />
-            </Grid>
-          </StackPanel>
-        </Border>
-
-        <!-- Overlay -->
-        <Border x:Name="OverlayCard"
-                Grid.Row="1"
-                Grid.Column="0"
-                Grid.ColumnSpan="2"
-                Style="{StaticResource Card}"
-                Margin="0,0,0,16">
-          <StackPanel>
-            <TextBlock Text="Overlay" Style="{StaticResource SectionTitle}" />
-
-            <Grid Margin="0,0,0,10">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="96" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <TextBlock Grid.Column="0" Text="Overlay display"
-                         Style="{StaticResource FieldLabel}" />
-              <ComboBox Grid.Column="1"
-                        ItemsSource="{Binding Monitors}"
-                        SelectedItem="{Binding SelectedMonitor, Mode=TwoWay}"
-                        DisplayMemberPath="DisplayName"
-                        Margin="0,0,8,0"
-                        VerticalAlignment="Center"
-                        ToolTip="Display where the overlay is drawn." />
-              <Button Grid.Column="2"
-                      Content="Refresh"
-                      Style="{StaticResource SettingsButton}"
-                      Click="RefreshMonitors_Click"
-                      VerticalAlignment="Center"
-                      ToolTip="Refresh display list" />
-            </Grid>
-
-            <Grid Margin="0,0,0,10">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="96" />
-                <ColumnDefinition Width="*" />
-              </Grid.ColumnDefinitions>
-              <TextBlock Grid.Column="0" Text="Data source"
-                         Style="{StaticResource FieldLabel}" />
-              <ComboBox Grid.Column="1"
-                        ItemsSource="{Binding DataMonitors}"
-                        SelectedItem="{Binding SelectedDataMonitor, Mode=TwoWay}"
-                        DisplayMemberPath="DisplayName"
-                        VerticalAlignment="Center"
-                        ToolTip="Display whose game data is measured. The overlay can stay on a different display." />
-            </Grid>
-
-
-
-            <Grid Margin="0,0,0,10">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="96" />
-                <ColumnDefinition Width="*" />
-              </Grid.ColumnDefinitions>
-              <TextBlock Grid.Column="0" Text="Position"
-                         Style="{StaticResource FieldLabel}" />
-              <ComboBox Grid.Column="1"
-                        ItemsSource="{Binding Corners}"
-                        SelectedItem="{Binding SelectedCorner, Mode=TwoWay}"
-                        DisplayMemberPath="Label"
-                        VerticalAlignment="Center"
-                        ToolTip="Choose a fixed position, or Custom and then hold Ctrl+Shift and drag the overlay." />
-            </Grid>
-
-            <TextBlock Text="Hold Ctrl + Shift and drag the overlay to move it."
-                       Style="{StaticResource MutedText}"
-                       FontSize="10"
-                       Margin="96,0,0,10"
-                       Visibility="{Binding IsCustomCorner, Converter={StaticResource BoolToVis}}" />
-
-            <Grid Margin="0,0,0,10">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="96" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <TextBlock Grid.Column="0" Text="Scale"
-                         Style="{StaticResource FieldLabel}" />
-              <Slider Grid.Column="1"
-                      Minimum="25"
-                      Maximum="300"
-                      TickFrequency="1"
-                      IsSnapToTickEnabled="True"
-                      Value="{Binding ScalePercent, Mode=TwoWay}"
-                      VerticalAlignment="Center"
-                      Margin="0,0,10,0"
-                      ToolTip="Overlay size relative to the automatic size for this display. 100% is the default, which scales with the resolution (4K = 2x of 1080p)." />
-              <TextBlock Grid.Column="2"
-                         Text="{Binding ScaleText}"
-                         Style="{StaticResource ValueText}"
-                         VerticalAlignment="Center"
-                         MinWidth="40" />
-            </Grid>
-
-            <Grid Margin="0,0,0,14">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="96" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <TextBlock Grid.Column="0" Text="Opacity"
-                         Style="{StaticResource FieldLabel}" />
-              <Slider Grid.Column="1"
-                      Minimum="0"
-                      Maximum="100"
-                      TickFrequency="1"
-                      IsSnapToTickEnabled="True"
-                      Value="{Binding OpacityPercent, Mode=TwoWay}"
-                      VerticalAlignment="Center"
-                      Margin="0,0,10,0"
-                      ToolTip="Overlay opacity (0–100%)" />
-              <TextBlock Grid.Column="2"
-                         Text="{Binding OpacityText}"
-                         Style="{StaticResource ValueText}"
-                         VerticalAlignment="Center"
-                         MinWidth="40" />
-            </Grid>
-
-
-          </StackPanel>
-        </Border>
-
-        <!-- Customize -->
-        <Border x:Name="ColorsCard"
-                Grid.Row="2"
-                Grid.Column="0"
-                Grid.ColumnSpan="2"
-                Style="{StaticResource Card}"
-                Margin="0,0,0,16"
-                Padding="16">
-          <StackPanel>
-            <TextBlock Text="Customize" Style="{StaticResource SectionTitle}" />
-
-            <Grid x:Name="CustomizeLayout">
-              <Grid.ColumnDefinitions>
-                <!-- The preview/editor row spans both columns; the colour
-                     swatches and chips below use the full width. -->
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="*" />
-              </Grid.ColumnDefinitions>
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-              </Grid.RowDefinitions>
-
-              <Viewbox x:Name="CustomizePreviewHost"
-                       Grid.Row="0"
-                       Grid.Column="0"
-                       Grid.ColumnSpan="2"
-                       Stretch="Uniform"
-                       StretchDirection="DownOnly"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Top">
-                <!-- Preview and editor share one scaled row so they stay the
-                     same size and sit together, centred above the swatches
-                     whenever the card has room to spare. -->
-                <Grid>
+                <Grid Margin="0,12,0,0">
                   <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="150" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0" Text="Update interval"
+                             Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                  <ComboBox Grid.Column="1"
+                            ItemsSource="{Binding UpdateIntervalOptions}"
+                            SelectedValuePath="Milliseconds"
+                            SelectedValue="{Binding UpdateIntervalMs, Mode=TwoWay}"
+                            DisplayMemberPath="Label"
+                            VerticalAlignment="Center"
+                            ToolTip="How often CPU, GPU, RAM and FPS readings refresh. Lower is more responsive but uses slightly more CPU." />
+                </Grid>
+
+                <Border Height="1"
+                        Background="{StaticResource BorderBrush}"
+                        Margin="0,16,0,16" />
+
+                <TextBlock Text="Hotkeys" Style="{StaticResource SubsectionTitle}" />
+
+                <Grid Margin="0,0,0,10">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="150" />
+                    <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                   </Grid.ColumnDefinitions>
-
-                <!-- Exact copy of the overlay layout at its 330px design size -->
-                <Border x:Name="CustomizePreview"
-                        Grid.Column="0"
-                        Width="330"
-                        Margin="0,0,16,0"
-                        Background="{Binding PreviewBackgroundBrush}"
-                        BorderBrush="{Binding PreviewBorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="12"
-                        Padding="14,12,14,10"
-                        Cursor="Hand"
-                        Tag="Background"
-                        MouseLeftButtonDown="ColorHotspot_Click">
-                  <Grid>
-                    <Grid.RowDefinitions>
-                      <RowDefinition Height="Auto" />
-                      <RowDefinition Height="Auto" />
-                      <RowDefinition Height="Auto" />
-                      <RowDefinition Height="Auto" />
-                      <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <!-- FPS -->
-                    <Grid Grid.Row="0" Margin="0,0,0,12">
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                      </Grid.ColumnDefinitions>
-
-                      <TextBlock Grid.Column="0"
-                                 Text="144"
-                                 FontFamily="{StaticResource MonoFont}"
-                                 FontSize="42"
-                                 FontWeight="Bold"
-                                 LineHeight="42"
-                                 Foreground="{Binding PreviewAccentBrush}"
-                                 VerticalAlignment="Bottom"
-                                 Background="Transparent"
-                                 Tag="Accent"
-                                 Cursor="Hand"
-                                 MouseLeftButtonDown="ColorHotspot_Click" />
-                      <TextBlock Grid.Column="1"
-                                 Text="FPS"
-                                 FontSize="11"
-                                 FontWeight="Bold"
-                                 Foreground="{Binding PreviewHeadingBrush}"
-                                 Margin="6,0,0,7"
-                                 VerticalAlignment="Bottom"
-                                 Background="Transparent"
-                                 Tag="Heading"
-                                 Cursor="Hand"
-                                 MouseLeftButtonDown="ColorHotspot_Click" />
-
-                      <Border Grid.Column="2"
-                              Width="88"
-                              Height="38"
-                              Margin="10,0,10,4"
-                              HorizontalAlignment="Center"
-                              VerticalAlignment="Bottom"
-                              Background="{Binding PreviewPanelBrush}"
-                              BorderBrush="{Binding PreviewPanelBrush}"
-                              BorderThickness="1"
-                              CornerRadius="6"
-                              Padding="4,2"
-                              Tag="BarsAndGraph"
-                              Cursor="Hand"
-                              MouseLeftButtonDown="ColorHotspot_Click">
-                        <Grid>
-                          <Line X1="0"
-                                Y1="16"
-                                X2="78"
-                                Y2="16"
-                                Stroke="{Binding PreviewBarTrackBrush}"
-                                StrokeThickness="1"
-                                IsHitTestVisible="False" />
-                          <Polyline Points="0,24 10,20 20,22 30,14 40,17 50,9 60,13 70,5 78,8"
-                                    Stroke="{Binding PreviewGraphBrush}"
-                                    StrokeThickness="1.5"
-                                    StrokeLineJoin="Round"
-                                    StrokeStartLineCap="Round"
-                                    StrokeEndLineCap="Round"
-                                    SnapsToDevicePixels="True"
-                                    Tag="Graph"
-                                    Cursor="Hand"
-                                    MouseLeftButtonDown="ColorHotspot_Click" />
-                        </Grid>
-                      </Border>
-
-                      <StackPanel Grid.Column="3"
-                                  Orientation="Horizontal"
-                                  HorizontalAlignment="Right"
-                                  VerticalAlignment="Bottom"
-                                  Margin="0,0,0,4"
-                                  Background="Transparent"
-                                  Tag="Text"
-                                  Cursor="Hand"
-                                  MouseLeftButtonDown="ColorHotspot_Click">
-                        <StackPanel>
-                          <TextBlock Text="AVG"
-                                     FontSize="9"
-                                     FontWeight="Bold"
-                                     Foreground="{Binding PreviewHeadingBrush}"
-                                     HorizontalAlignment="Right" />
-                          <TextBlock Text="140"
-                                     FontFamily="{StaticResource MonoFont}"
-                                     FontSize="14"
-                                     FontWeight="SemiBold"
-                                     Foreground="{Binding PreviewTextBrush}"
-                                     HorizontalAlignment="Right" />
-                        </StackPanel>
-                        <StackPanel Margin="18,0,0,0">
-                          <TextBlock Text="1% LOW"
-                                     FontSize="9"
-                                     FontWeight="Bold"
-                                     Foreground="{Binding PreviewHeadingBrush}"
-                                     HorizontalAlignment="Right" />
-                          <TextBlock Text="96"
-                                     FontFamily="{StaticResource MonoFont}"
-                                     FontSize="14"
-                                     FontWeight="SemiBold"
-                                     Foreground="{Binding PreviewTextBrush}"
-                                     HorizontalAlignment="Right" />
-                        </StackPanel>
-                      </StackPanel>
-                    </Grid>
-
-                    <!-- CPU -->
-                    <Grid Grid.Row="1" Margin="0,0,0,7">
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="64" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="96" />
-                      </Grid.ColumnDefinitions>
-                      <StackPanel Grid.Column="0"
-                                  VerticalAlignment="Center"
-                                  Margin="0,0,6,0"
-                                  Background="Transparent"
-                                  Tag="Heading"
-                                  Cursor="Hand"
-                                  MouseLeftButtonDown="ColorHotspot_Click">
-                        <TextBlock Text="CPU"
-                                   FontSize="10"
-                                   FontWeight="Bold"
-                                   Foreground="{Binding PreviewHeadingBrush}" />
-                        <TextBlock Text="9800X3D"
-                                   FontSize="8"
-                                   Foreground="{Binding PreviewHeadingBrush}"
-                                   Opacity="0.75"
-                                   TextTrimming="CharacterEllipsis" />
-                      </StackPanel>
-                      <Border Grid.Column="1"
-                              Background="Transparent"
-                              Tag="CpuBar"
-                              Cursor="Hand"
-                              MouseLeftButtonDown="ColorHotspot_Click"
-                              Margin="0,0,10,0">
-                        <ProgressBar Style="{StaticResource OverlayBar}"
-                                     Background="{Binding PreviewBarTrackBrush}"
-                                     Foreground="{Binding PreviewCpuBarBrush}"
-                                     Value="42"
-                                     VerticalAlignment="Center" />
-                      </Border>
-                      <StackPanel Grid.Column="2"
-                                  Orientation="Horizontal"
-                                  HorizontalAlignment="Right"
-                                  VerticalAlignment="Center"
-                                  Background="Transparent"
-                                  Tag="Text"
-                                  Cursor="Hand"
-                                  MouseLeftButtonDown="ColorHotspot_Click">
-                        <TextBlock Text="42%"
-                                   FontFamily="{StaticResource MonoFont}"
-                                   FontSize="11"
-                                   Foreground="{Binding PreviewTextBrush}" />
-                        <TextBlock Text="·"
-                                   FontFamily="{StaticResource MonoFont}"
-                                   FontSize="11"
-                                   Foreground="{Binding PreviewHeadingBrush}"
-                                   Margin="6,0" />
-                        <TextBlock Text="65°C"
-                                   FontFamily="{StaticResource MonoFont}"
-                                   FontSize="11"
-                                   FontWeight="SemiBold"
-                                   Foreground="{Binding PreviewTextBrush}" />
-                      </StackPanel>
-                    </Grid>
-
-                    <!-- GPU -->
-                    <Grid Grid.Row="2" Margin="0,0,0,7">
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="64" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="96" />
-                      </Grid.ColumnDefinitions>
-                      <StackPanel Grid.Column="0"
-                                  VerticalAlignment="Center"
-                                  Margin="0,0,6,0"
-                                  Background="Transparent"
-                                  Tag="Heading"
-                                  Cursor="Hand"
-                                  MouseLeftButtonDown="ColorHotspot_Click">
-                        <TextBlock Text="GPU"
-                                   FontSize="10"
-                                   FontWeight="Bold"
-                                   Foreground="{Binding PreviewHeadingBrush}" />
-                        <TextBlock Text="RTX5070Ti"
-                                   FontSize="8"
-                                   Foreground="{Binding PreviewHeadingBrush}"
-                                   Opacity="0.75"
-                                   TextTrimming="CharacterEllipsis" />
-                      </StackPanel>
-                      <Border Grid.Column="1"
-                              Background="Transparent"
-                              Tag="GpuBar"
-                              Cursor="Hand"
-                              MouseLeftButtonDown="ColorHotspot_Click"
-                              Margin="0,0,10,0">
-                        <ProgressBar Style="{StaticResource OverlayBar}"
-                                     Background="{Binding PreviewBarTrackBrush}"
-                                     Foreground="{Binding PreviewGpuBarBrush}"
-                                     Value="58"
-                                     VerticalAlignment="Center" />
-                      </Border>
-                      <StackPanel Grid.Column="2"
-                                  Orientation="Horizontal"
-                                  HorizontalAlignment="Right"
-                                  VerticalAlignment="Center"
-                                  Background="Transparent"
-                                  Tag="Text"
-                                  Cursor="Hand"
-                                  MouseLeftButtonDown="ColorHotspot_Click">
-                        <TextBlock Text="58%"
-                                   FontFamily="{StaticResource MonoFont}"
-                                   FontSize="11"
-                                   Foreground="{Binding PreviewTextBrush}" />
-                        <TextBlock Text="·"
-                                   FontFamily="{StaticResource MonoFont}"
-                                   FontSize="11"
-                                   Foreground="{Binding PreviewHeadingBrush}"
-                                   Margin="6,0" />
-                        <TextBlock Text="54°C"
-                                   FontFamily="{StaticResource MonoFont}"
-                                   FontSize="11"
-                                   FontWeight="SemiBold"
-                                   Foreground="{Binding PreviewTextBrush}" />
-                      </StackPanel>
-                    </Grid>
-
-                    <!-- RAM -->
-                    <Grid Grid.Row="3">
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="64" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="96" />
-                      </Grid.ColumnDefinitions>
-                      <StackPanel Grid.Column="0"
-                                  VerticalAlignment="Center"
-                                  Margin="0,0,6,0"
-                                  Background="Transparent"
-                                  Tag="Heading"
-                                  Cursor="Hand"
-                                  MouseLeftButtonDown="ColorHotspot_Click">
-                        <TextBlock Text="RAM"
-                                   FontSize="10"
-                                   FontWeight="Bold"
-                                   Foreground="{Binding PreviewHeadingBrush}" />
-                        <TextBlock Text="6000MHz"
-                                   FontSize="8"
-                                   Foreground="{Binding PreviewHeadingBrush}"
-                                   Opacity="0.75"
-                                   TextTrimming="CharacterEllipsis" />
-                      </StackPanel>
-                      <Border Grid.Column="1"
-                              Background="Transparent"
-                              Tag="RamBar"
-                              Cursor="Hand"
-                              MouseLeftButtonDown="ColorHotspot_Click"
-                              Margin="0,0,10,0">
-                        <ProgressBar Style="{StaticResource OverlayBar}"
-                                     Background="{Binding PreviewBarTrackBrush}"
-                                     Foreground="{Binding PreviewRamBarBrush}"
-                                     Value="57"
-                                     VerticalAlignment="Center" />
-                      </Border>
-                      <TextBlock Grid.Column="2"
-                                 Text="18.2 / 32 GB"
-                                 FontFamily="{StaticResource MonoFont}"
-                                 FontSize="11"
-                                 Foreground="{Binding PreviewTextBrush}"
-                                 HorizontalAlignment="Right"
-                                 VerticalAlignment="Center"
-                                 Background="Transparent"
-                                 Tag="Text"
-                                 Cursor="Hand"
-                                 MouseLeftButtonDown="ColorHotspot_Click" />
-                    </Grid>
-
-                    <!-- Measured application -->
-                    <Grid Grid.Row="4" Margin="0,7,0,0">
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" MinWidth="38" />
-                        <ColumnDefinition Width="*" />
-                      </Grid.ColumnDefinitions>
-                      <TextBlock Grid.Column="0"
-                                 Text="TARGET"
-                                 FontSize="10"
-                                 FontWeight="Bold"
-                                 Foreground="{Binding PreviewHeadingBrush}"
-                                 VerticalAlignment="Center"
-                                 Margin="0,0,8,0"
-                                 Background="Transparent"
-                                 Tag="Heading"
-                                 Cursor="Hand"
-                                 MouseLeftButtonDown="ColorHotspot_Click" />
-                      <TextBlock Grid.Column="1"
-                                 Text="game.exe"
-                                 HorizontalAlignment="Right"
-                                 FontSize="10"
-                                 Foreground="{Binding PreviewTextBrush}"
-                                 TextTrimming="CharacterEllipsis"
-                                 VerticalAlignment="Center"
-                                 Background="Transparent"
-                                 Tag="Text"
-                                 Cursor="Hand"
-                                 MouseLeftButtonDown="ColorHotspot_Click" />
-                    </Grid>
-                  </Grid>
-                </Border>
-
-                <Border x:Name="CustomizeEditing"
-                        Grid.Column="1"
-                        Width="330"
-                        Height="{Binding ActualHeight, ElementName=CustomizePreview}"
-                        Background="{StaticResource Surface2Brush}"
-                        BorderBrush="{StaticResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="10"
-                        Padding="12"
-                        HorizontalAlignment="Left"
-                        VerticalAlignment="Top">
-                <StackPanel>
-                  <Grid Margin="0,0,0,8">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="Auto" />
-                      <ColumnDefinition Width="*" />
-                      <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Border Width="40"
-                            Height="40"
-                            CornerRadius="8"
-                            BorderBrush="{StaticResource BorderBrush}"
-                            BorderThickness="1"
-                            Margin="0,0,10,0">
-                      <Grid>
-                        <Border Background="{StaticResource CheckerboardBrush}" CornerRadius="7" />
-                        <Border Background="{Binding SelectedColorBrush}" CornerRadius="7" />
-                      </Grid>
-                    </Border>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                      <TextBlock Text="Editing"
-                                 FontSize="10"
-                                 Foreground="{StaticResource TextMutedBrush}" />
-                      <TextBlock Text="{Binding SelectedColorLabel}"
-                                 FontSize="13"
-                                 FontWeight="SemiBold"
-                                 TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                    <TextBlock Grid.Column="2"
-                               Text="{Binding SelectedColorDisplayHex}"
-                               FontFamily="{StaticResource MonoFont}"
-                               FontSize="10"
-                               Foreground="{StaticResource TextMutedBrush}"
-                               VerticalAlignment="Center"
-                               Margin="8,0,0,0" />
-                  </Grid>
-
-                  <Grid Margin="0,0,0,8">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="Auto" />
-                      <ColumnDefinition Width="*" />
-                      <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" Text="Opacity"
-                               Style="{StaticResource FieldLabel}"
-                               Margin="0,0,8,0"
-                               ToolTip="Opacity of the selected colour only (0% = fully transparent, 100% = solid). Text and bars stay unaffected." />
-                    <Slider Grid.Column="1"
-                            Minimum="0"
-                            Maximum="100"
-                            TickFrequency="1"
-                            IsSnapToTickEnabled="True"
-                            Value="{Binding SelectedColorAlphaPercent, Mode=TwoWay}"
-                            VerticalAlignment="Center"
-                            Margin="0,0,8,0"
-                            ToolTip="Opacity of the selected colour only (0% = fully transparent, 100% = solid)." />
-                    <TextBlock Grid.Column="2"
-                               Text="{Binding SelectedColorAlphaText}"
-                               Style="{StaticResource ValueText}"
-                               VerticalAlignment="Center"
-                               MinWidth="34" />
-                  </Grid>
-
-                  <Button Content="Reset this colour"
+                  <TextBlock Grid.Column="0" Text="Show / hide overlay"
+                             Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                  <TextBox Grid.Column="1"
+                           x:Name="HotkeyBox"
+                           Style="{StaticResource HotkeyBox}"
+                           Text="{Binding HotkeyText, Mode=OneWay}"
+                           PreviewKeyDown="HotkeyBox_PreviewKeyDown"
+                           GotKeyboardFocus="HotkeyBox_GotKeyboardFocus"
+                           Margin="0,0,8,0"
+                           VerticalAlignment="Center" />
+                  <Button Grid.Column="2"
+                          Content="Reset"
                           Style="{StaticResource SettingsButton}"
-                          Click="ResetSelectedColor_Click"
-                          HorizontalAlignment="Stretch"
-                          Margin="0,4,0,0" />
-                </StackPanel>
-                </Border>
+                          Click="ResetHotkey_Click"
+                          VerticalAlignment="Center" />
                 </Grid>
-              </Viewbox>
 
-              <Grid x:Name="CustomizeSwatches"
+                <Grid Margin="0,0,0,10">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="150" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0" Text="Switch monitor"
+                             Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                  <TextBox Grid.Column="1"
+                           x:Name="MonitorHotkeyBox"
+                           Style="{StaticResource HotkeyBox}"
+                           Text="{Binding MonitorHotkeyText, Mode=OneWay}"
+                           PreviewKeyDown="MonitorHotkeyBox_PreviewKeyDown"
+                           GotKeyboardFocus="HotkeyBox_GotKeyboardFocus"
+                           Margin="0,0,8,0"
+                           VerticalAlignment="Center"
+                           ToolTip="Cycle the overlay across your displays." />
+                  <Button Grid.Column="2"
+                          Content="Reset"
+                          Style="{StaticResource SettingsButton}"
+                          Click="ResetMonitorHotkey_Click"
+                          VerticalAlignment="Center" />
+                </Grid>
+
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="150" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0" Text="Switch position"
+                             Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                  <TextBox Grid.Column="1"
+                           x:Name="PositionHotkeyBox"
+                           Style="{StaticResource HotkeyBox}"
+                           Text="{Binding PositionHotkeyText, Mode=OneWay}"
+                           PreviewKeyDown="PositionHotkeyBox_PreviewKeyDown"
+                           GotKeyboardFocus="HotkeyBox_GotKeyboardFocus"
+                           Margin="0,0,8,0"
+                           VerticalAlignment="Center"
+                           ToolTip="Cycle the overlay through its preset positions: Top left, Top center, Top right, Middle left, Center, Middle right, Bottom left, Bottom center, Bottom right." />
+                  <Button Grid.Column="2"
+                          Content="Reset"
+                          Style="{StaticResource SettingsButton}"
+                          Click="ResetPositionHotkey_Click"
+                          VerticalAlignment="Center" />
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <!-- Overlay -->
+            <Border x:Name="OverlayCard"
                     Grid.Row="1"
                     Grid.Column="0"
                     Grid.ColumnSpan="2"
-                    HorizontalAlignment="Center"
-                    Margin="0,14,0,0">
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*" />
-                  <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+                    Style="{StaticResource Card}"
+                    Margin="0,0,0,16">
+              <StackPanel>
+                <TextBlock Text="Overlay" Style="{StaticResource SectionTitle}" />
 
-                <ItemsControl Grid.Column="0" ItemsSource="{Binding Swatches}">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                      <WrapPanel />
-                    </ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                      <Button Style="{StaticResource ColorSwatchButton}"
-                              Background="{Binding Brush}"
-                              Tag="{Binding Hex}"
-                              Click="Swatch_Click"
-                              Margin="0,0,8,8"
-                              ToolTip="{Binding Label}" />
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </Grid>
+                <Grid Margin="0,0,0,10">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="96" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0" Text="Overlay display"
+                             Style="{StaticResource FieldLabel}" />
+                  <ComboBox Grid.Column="1"
+                            ItemsSource="{Binding Monitors}"
+                            SelectedItem="{Binding SelectedMonitor, Mode=TwoWay}"
+                            DisplayMemberPath="DisplayName"
+                            Margin="0,0,8,0"
+                            VerticalAlignment="Center"
+                            ToolTip="Display where the overlay is drawn." />
+                  <Button Grid.Column="2"
+                          Content="Refresh"
+                          Style="{StaticResource SettingsButton}"
+                          Click="RefreshMonitors_Click"
+                          VerticalAlignment="Center"
+                          ToolTip="Refresh display list" />
+                </Grid>
 
-              <Grid x:Name="CustomizeGroups"
+                <Grid Margin="0,0,0,10">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="96" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0" Text="Data source"
+                             Style="{StaticResource FieldLabel}" />
+                  <ComboBox Grid.Column="1"
+                            ItemsSource="{Binding DataMonitors}"
+                            SelectedItem="{Binding SelectedDataMonitor, Mode=TwoWay}"
+                            DisplayMemberPath="DisplayName"
+                            VerticalAlignment="Center"
+                            ToolTip="Display whose game data is measured. The overlay can stay on a different display." />
+                </Grid>
+
+                <Grid Margin="0,0,0,10">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="96" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0" Text="Position"
+                             Style="{StaticResource FieldLabel}" />
+                  <ComboBox Grid.Column="1"
+                            ItemsSource="{Binding Corners}"
+                            SelectedItem="{Binding SelectedCorner, Mode=TwoWay}"
+                            DisplayMemberPath="Label"
+                            VerticalAlignment="Center"
+                            ToolTip="Choose a fixed position, or Custom and then hold Ctrl+Shift and drag the overlay." />
+                </Grid>
+
+                <TextBlock Text="Hold Ctrl + Shift and drag the overlay to move it."
+                           Style="{StaticResource MutedText}"
+                           FontSize="10"
+                           Margin="96,0,0,10"
+                           Visibility="{Binding IsCustomCorner, Converter={StaticResource BoolToVis}}" />
+
+                <Grid Margin="0,0,0,10">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="96" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0" Text="Scale"
+                             Style="{StaticResource FieldLabel}" />
+                  <Slider Grid.Column="1"
+                          Minimum="25"
+                          Maximum="300"
+                          TickFrequency="1"
+                          IsSnapToTickEnabled="True"
+                          Value="{Binding ScalePercent, Mode=TwoWay}"
+                          VerticalAlignment="Center"
+                          Margin="0,0,10,0"
+                          ToolTip="Overlay size relative to the automatic size for this display. 100% is the default, which scales with the resolution (4K = 2x of 1080p)." />
+                  <TextBlock Grid.Column="2"
+                             Text="{Binding ScaleText}"
+                             Style="{StaticResource ValueText}"
+                             VerticalAlignment="Center"
+                             MinWidth="40" />
+                </Grid>
+
+                <Grid Margin="0,0,0,14">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="96" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0" Text="Opacity"
+                             Style="{StaticResource FieldLabel}" />
+                  <Slider Grid.Column="1"
+                          Minimum="0"
+                          Maximum="100"
+                          TickFrequency="1"
+                          IsSnapToTickEnabled="True"
+                          Value="{Binding OpacityPercent, Mode=TwoWay}"
+                          VerticalAlignment="Center"
+                          Margin="0,0,10,0"
+                          ToolTip="Overlay opacity (0–100%)" />
+                  <TextBlock Grid.Column="2"
+                             Text="{Binding OpacityText}"
+                             Style="{StaticResource ValueText}"
+                             VerticalAlignment="Center"
+                             MinWidth="40" />
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <!-- Status -->
+            <Border x:Name="StatusCard"
                     Grid.Row="2"
                     Grid.Column="0"
                     Grid.ColumnSpan="2"
-                    Margin="0,4,0,0">
+                    Style="{StaticResource Card}"
+                    Margin="0,0,0,16">
+              <StackPanel>
+                <TextBlock Text="Status" Style="{StaticResource SectionTitle}" />
 
-                <!-- All colour chips in one flat grid - every cell identical height, no gaps -->
-                <ItemsControl x:Name="CustomizeGroupsNarrow" Visibility="Visible"
-                              ItemsSource="{Binding ColorOptions}"
-                              ItemTemplate="{StaticResource ColorChipTemplate}">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                      <UniformGrid Columns="2" />
-                    </ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                </ItemsControl>
-
-                <ItemsControl x:Name="CustomizeGroupsWide" Visibility="Collapsed"
-                              ItemsSource="{Binding ColorOptions}"
-                              ItemTemplate="{StaticResource ColorChipTemplate}">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                      <UniformGrid Columns="4" />
-                    </ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                </ItemsControl>
-              </Grid>
-
-            </Grid>
-
-
-          </StackPanel>
-        </Border>
-
-        <!-- Status -->
-        <Border x:Name="StatusCard"
-                Grid.Row="3"
-                Grid.Column="0"
-                Grid.ColumnSpan="2"
-                Style="{StaticResource Card}"
-                Margin="0,0,0,16">
-          <StackPanel>
-            <TextBlock Text="Status" Style="{StaticResource SectionTitle}" />
-
-            <Grid x:Name="StatusContentGrid">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="*" />
-              </Grid.ColumnDefinitions>
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-              </Grid.RowDefinitions>
-
-              <StackPanel x:Name="StatusMetricsPanel"
-                          Grid.Row="0"
-                          Grid.Column="0"
-                          Margin="0,0,24,0">
-                <Grid>
+                <Grid x:Name="StatusContentGrid">
                   <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="64" />
+                    <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="*" />
                   </Grid.ColumnDefinitions>
                   <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
                   </Grid.RowDefinitions>
 
-                  <TextBlock Grid.Row="0" Grid.Column="0" Text="FPS"
-                             Style="{StaticResource MetricLabel}" Margin="0,0,0,7" />
-                  <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding FpsLiveText}"
-                             Style="{StaticResource MetricValue}" Margin="0,0,0,7" />
+                  <StackPanel x:Name="StatusMetricsPanel"
+                              Grid.Row="0"
+                              Grid.Column="0"
+                              Margin="0,0,24,0">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="64" />
+                        <ColumnDefinition Width="*" />
+                      </Grid.ColumnDefinitions>
+                      <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                      </Grid.RowDefinitions>
 
-                  <TextBlock Grid.Row="1" Grid.Column="0" Text="CPU"
-                             Style="{StaticResource MetricLabel}" Margin="0,0,0,7" />
-                  <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding CpuLiveText}"
-                             Style="{StaticResource MetricValue}" Margin="0,0,0,7" />
+                      <TextBlock Grid.Row="0" Grid.Column="0" Text="FPS"
+                                 Style="{StaticResource MetricLabel}" Margin="0,0,0,7" />
+                      <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding FpsLiveText}"
+                                 Style="{StaticResource MetricValue}" Margin="0,0,0,7" />
 
-                  <TextBlock Grid.Row="2" Grid.Column="0" Text="GPU"
-                             Style="{StaticResource MetricLabel}" Margin="0,0,0,7" />
-                  <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding GpuLiveText}"
-                             Style="{StaticResource MetricValue}" Margin="0,0,0,7" />
+                      <TextBlock Grid.Row="1" Grid.Column="0" Text="CPU"
+                                 Style="{StaticResource MetricLabel}" Margin="0,0,0,7" />
+                      <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding CpuLiveText}"
+                                 Style="{StaticResource MetricValue}" Margin="0,0,0,7" />
 
-                  <TextBlock Grid.Row="3" Grid.Column="0" Text="RAM"
-                             Style="{StaticResource MetricLabel}" Margin="0,0,0,7" />
-                  <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding RamLiveText}"
-                             Style="{StaticResource MetricValue}" Margin="0,0,0,7" />
+                      <TextBlock Grid.Row="2" Grid.Column="0" Text="GPU"
+                                 Style="{StaticResource MetricLabel}" Margin="0,0,0,7" />
+                      <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding GpuLiveText}"
+                                 Style="{StaticResource MetricValue}" Margin="0,0,0,7" />
 
-                  <TextBlock Grid.Row="4" Grid.Column="0" Text="TARGET"
-                             Style="{StaticResource MetricLabel}" />
-                  <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding TargetLiveText}"
-                             Style="{StaticResource MetricValue}"
-                             TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Row="3" Grid.Column="0" Text="RAM"
+                                 Style="{StaticResource MetricLabel}" Margin="0,0,0,7" />
+                      <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding RamLiveText}"
+                                 Style="{StaticResource MetricValue}" Margin="0,0,0,7" />
+
+                      <TextBlock Grid.Row="4" Grid.Column="0" Text="TARGET"
+                                 Style="{StaticResource MetricLabel}" />
+                      <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding TargetLiveText}"
+                                 Style="{StaticResource MetricValue}"
+                                 TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                  </StackPanel>
+
+                  <Border x:Name="StatusSensorPanel"
+                          Grid.Row="0"
+                          Grid.Column="1"
+                          BorderBrush="{StaticResource BorderBrush}"
+                          BorderThickness="1,0,0,0"
+                          Padding="24,0,0,0">
+                    <StackPanel>
+                      <TextBlock Text="SENSOR STATUS"
+                                 Style="{StaticResource MetricLabel}"
+                                 Margin="0,0,0,4" />
+                      <TextBlock Text="{Binding HardwareStatus}"
+                                 Style="{StaticResource MutedText}"
+                                 LineHeight="18"
+                                 Margin="0,0,0,10" />
+                      <TextBlock Text="FPS CAPTURE"
+                                 Style="{StaticResource MetricLabel}"
+                                 Margin="0,0,0,4" />
+                      <TextBlock Text="{Binding FpsStatus}"
+                                 Style="{StaticResource MutedText}" />
+                    </StackPanel>
+                  </Border>
                 </Grid>
 
+                <Grid Margin="0,14,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0"
+                             Text="{Binding ElevationText}"
+                             Style="{StaticResource MutedText}"
+                             TextWrapping="Wrap"
+                             VerticalAlignment="Center"
+                             Margin="0,0,10,0" />
+                  <Button Grid.Column="1"
+                          Content="Restart as administrator"
+                          Style="{StaticResource SettingsButton}"
+                          Click="RestartElevated_Click"
+                          VerticalAlignment="Center"
+                          Visibility="{Binding IsNotElevated, Converter={StaticResource BoolToVis}}" />
+                </Grid>
+              </StackPanel>
+            </Border>
+          </Grid>
+        </ScrollViewer>
+      </Grid>
+
+      <!-- Customization page -->
+      <Grid x:Name="CustomizePage" Visibility="Collapsed" Opacity="0">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+          <Border x:Name="ColorsCard"
+                  Style="{StaticResource Card}"
+                  Margin="0,0,0,8"
+                  Padding="16">
+            <StackPanel>
+              <TextBlock Text="Customize" Style="{StaticResource SectionTitle}" />
+
+              <Grid x:Name="CustomizeLayout">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto" />
+                  <RowDefinition Height="Auto" />
+                  <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Viewbox x:Name="CustomizePreviewHost"
+                         Grid.Row="0"
+                         Grid.Column="0"
+                         Grid.ColumnSpan="2"
+                         Stretch="Uniform"
+                         StretchDirection="DownOnly"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Top">
+                  <!-- Preview and editor share one scaled row so they stay the
+                       same size and sit together, centred above the swatches
+                       whenever the card has room to spare. -->
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Live mockup: renders the enabled overlay items with
+                         their configured fonts, styles and colours exactly as
+                         the overlay window does. -->
+                    <Border x:Name="CustomizePreview"
+                            Grid.Column="0"
+                            MinWidth="300"
+                            Margin="0,0,16,0"
+                            Background="{Binding PreviewBackgroundBrush}"
+                            BorderBrush="{Binding PreviewBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="14,12,14,10"
+                            Cursor="Hand"
+                            Tag="Background"
+                            PreviewMouseLeftButtonDown="PreviewOverlay_MouseLeftButtonDown">
+                      <ItemsControl ItemsSource="{Binding PreviewItems}"
+                                    ItemTemplate="{StaticResource OverlayItemPresenterTemplate}"
+                                    Focusable="False" />
+                    </Border>
+
+                    <Border x:Name="CustomizeEditing"
+                            Grid.Column="1"
+                            Width="330"
+                            MinHeight="{Binding ActualHeight, ElementName=CustomizePreview}"
+                            Background="{StaticResource Surface2Brush}"
+                            BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="12"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Top">
+                      <StackPanel>
+                        <!-- Add/remove overlay items -->
+                        <TextBlock Text="Overlay items"
+                                   Style="{StaticResource SubsectionTitle}"
+                                   Margin="0,0,0,4" />
+                        <TextBlock Text="Check items to show them. Select one to edit its text style."
+                                   Style="{StaticResource MutedText}"
+                                   FontSize="10"
+                                   Margin="0,0,0,8" />
+                        <ListBox x:Name="OverlayItemsList"
+                                 ItemsSource="{Binding OverlayItems}"
+                                 SelectedItem="{Binding SelectedOverlayItem, Mode=TwoWay}"
+                                 Height="150"
+                                 ItemTemplate="{StaticResource OverlayItemListTemplate}">
+                          <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                              <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                              <Setter Property="Padding" Value="6,4" />
+                            </Style>
+                          </ListBox.ItemContainerStyle>
+                        </ListBox>
+
+                        <Border Height="1"
+                                Background="{StaticResource BorderBrush}"
+                                Margin="0,10,0,10" />
+
+                        <!-- Per-item font style -->
+                        <Grid Margin="0,0,0,8">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                          </Grid.ColumnDefinitions>
+                          <TextBlock Grid.Column="0"
+                                     Text="Text style"
+                                     Style="{StaticResource SubsectionTitle}"
+                                     Margin="0" />
+                          <TextBlock Grid.Column="1"
+                                     Text="{Binding SelectedOverlayItem.Label}"
+                                     Style="{StaticResource FieldLabel}"
+                                     FontSize="11"
+                                     Margin="8,0,0,0" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,8">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="44" />
+                            <ColumnDefinition Width="*" />
+                          </Grid.ColumnDefinitions>
+                          <TextBlock Grid.Column="0" Text="Font"
+                                     Style="{StaticResource FieldLabel}" />
+                          <ComboBox Grid.Column="1"
+                                    ItemsSource="{Binding FontFamilies}"
+                                    SelectedItem="{Binding SelectedOverlayItem.FontFamily, Mode=TwoWay}"
+                                    VerticalAlignment="Center"
+                                    ToolTip="Font family for the selected overlay item" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,8">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="44" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                          </Grid.ColumnDefinitions>
+                          <TextBlock Grid.Column="0" Text="Size"
+                                     Style="{StaticResource FieldLabel}" />
+                          <ComboBox Grid.Column="1"
+                                    ItemsSource="{Binding FontSizes}"
+                                    SelectedItem="{Binding SelectedOverlayItem.FontSize, Mode=TwoWay}"
+                                    Width="84"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    ToolTip="Font size in points (8–72)" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,8">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="44" />
+                            <ColumnDefinition Width="*" />
+                          </Grid.ColumnDefinitions>
+                          <TextBlock Grid.Column="0" Text="Style"
+                                     Style="{StaticResource FieldLabel}" />
+                          <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <ToggleButton Style="{StaticResource StyleToggleButton}"
+                                          Content="B"
+                                          FontWeight="Bold"
+                                          IsChecked="{Binding SelectedOverlayItem.Bold, Mode=TwoWay}"
+                                          ToolTip="Bold"
+                                          Margin="0,0,6,0" />
+                            <ToggleButton Style="{StaticResource StyleToggleButton}"
+                                          Content="I"
+                                          FontStyle="Italic"
+                                          IsChecked="{Binding SelectedOverlayItem.Italic, Mode=TwoWay}"
+                                          ToolTip="Italic"
+                                          Margin="0,0,6,0" />
+                            <ToggleButton Style="{StaticResource StyleToggleButton}"
+                                          IsChecked="{Binding SelectedOverlayItem.Underline, Mode=TwoWay}"
+                                          ToolTip="Underline">
+                              <TextBlock Text="U" TextDecorations="Underline" />
+                            </ToggleButton>
+                          </StackPanel>
+                        </Grid>
+
+                        <Button Content="Reset this item's style"
+                                Style="{StaticResource SettingsButton}"
+                                Click="ResetSelectedItemStyle_Click"
+                                HorizontalAlignment="Stretch"
+                                Margin="0,2,0,0" />
+
+                        <Border Height="1"
+                                Background="{StaticResource BorderBrush}"
+                                Margin="0,10,0,10" />
+
+                        <!-- Selected colour editing -->
+                        <Grid Margin="0,0,0,8">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                          </Grid.ColumnDefinitions>
+                          <Border Width="40"
+                                  Height="40"
+                                  CornerRadius="8"
+                                  BorderBrush="{StaticResource BorderBrush}"
+                                  BorderThickness="1"
+                                  Margin="0,0,10,0">
+                            <Grid>
+                              <Border Background="{StaticResource CheckerboardBrush}" CornerRadius="7" />
+                              <Border Background="{Binding SelectedColorBrush}" CornerRadius="7" />
+                            </Grid>
+                          </Border>
+                          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="Colour"
+                                       FontSize="10"
+                                       Foreground="{StaticResource TextMutedBrush}" />
+                            <TextBlock Text="{Binding SelectedColorLabel}"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis" />
+                          </StackPanel>
+                          <TextBlock Grid.Column="2"
+                                     Text="{Binding SelectedColorDisplayHex}"
+                                     FontFamily="{StaticResource MonoFont}"
+                                     FontSize="10"
+                                     Foreground="{StaticResource TextMutedBrush}"
+                                     VerticalAlignment="Center"
+                                     Margin="8,0,0,0" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,8">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                          </Grid.ColumnDefinitions>
+                          <TextBlock Grid.Column="0" Text="Opacity"
+                                     Style="{StaticResource FieldLabel}"
+                                     Margin="0,0,8,0"
+                                     ToolTip="Opacity of the selected colour only (0% = fully transparent, 100% = solid). Text and bars stay unaffected." />
+                          <Slider Grid.Column="1"
+                                  Minimum="0"
+                                  Maximum="100"
+                                  TickFrequency="1"
+                                  IsSnapToTickEnabled="True"
+                                  Value="{Binding SelectedColorAlphaPercent, Mode=TwoWay}"
+                                  VerticalAlignment="Center"
+                                  Margin="0,0,8,0"
+                                  ToolTip="Opacity of the selected colour only (0% = fully transparent, 100% = solid)." />
+                          <TextBlock Grid.Column="2"
+                                     Text="{Binding SelectedColorAlphaText}"
+                                     Style="{StaticResource ValueText}"
+                                     VerticalAlignment="Center"
+                                     MinWidth="34" />
+                        </Grid>
+
+                        <Button Content="Reset this colour"
+                                Style="{StaticResource SettingsButton}"
+                                Click="ResetSelectedColor_Click"
+                                HorizontalAlignment="Stretch"
+                                Margin="0,2,0,0" />
+                      </StackPanel>
+                    </Border>
+                  </Grid>
+                </Viewbox>
+
+                <Grid x:Name="CustomizeSwatches"
+                      Grid.Row="1"
+                      Grid.Column="0"
+                      Grid.ColumnSpan="2"
+                      HorizontalAlignment="Center"
+                      Margin="0,14,0,0">
+                  <ItemsControl ItemsSource="{Binding Swatches}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Button Style="{StaticResource ColorSwatchButton}"
+                                Background="{Binding Brush}"
+                                Tag="{Binding Hex}"
+                                Click="Swatch_Click"
+                                Margin="0,0,8,8"
+                                ToolTip="{Binding Label}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Grid>
+
+                <!-- Responsive colour chips: 6 columns (2 rows) on a small
+                     card so every label stays readable; 4 roomy columns on
+                     larger cards. Columns are set from code-behind. -->
+                <Grid x:Name="CustomizeGroups"
+                      Grid.Row="2"
+                      Grid.Column="0"
+                      Grid.ColumnSpan="2"
+                      Margin="0,4,0,0">
+                  <ItemsControl x:Name="CustomizeGroupsCompact"
+                                Visibility="Visible"
+                                ItemsSource="{Binding ColorOptions}"
+                                ItemTemplate="{StaticResource ColorChipTemplate}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <UniformGrid Columns="6" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                  </ItemsControl>
+
+                  <ItemsControl x:Name="CustomizeGroupsWide"
+                                Visibility="Collapsed"
+                                ItemsSource="{Binding ColorOptions}"
+                                ItemTemplate="{StaticResource ColorChipTemplate}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <UniformGrid Columns="4" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                  </ItemsControl>
+                </Grid>
+              </Grid>
+            </StackPanel>
+          </Border>
+        </ScrollViewer>
+      </Grid>
+
+      <!-- About page -->
+      <Grid x:Name="AboutPage" Visibility="Collapsed" Opacity="0">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+          <Border Style="{StaticResource Card}" Margin="0,0,0,8">
+            <StackPanel>
+              <TextBlock Text="About" Style="{StaticResource SectionTitle}" />
+
+              <StackPanel Margin="0,0,0,18">
+                <TextBlock Text="{Binding AppName}" FontSize="24" FontWeight="Bold" />
+                <TextBlock Text="{Binding AppVersionText}"
+                           Style="{StaticResource MutedText}"
+                           Margin="0,4,0,0" />
               </StackPanel>
 
-              <Border x:Name="StatusSensorPanel"
-                      Grid.Row="0"
-                      Grid.Column="1"
-                      BorderBrush="{StaticResource BorderBrush}"
-                      BorderThickness="1,0,0,0"
-                      Padding="24,0,0,0">
-                <StackPanel>
-                  <TextBlock Text="SENSOR STATUS"
-                             Style="{StaticResource MetricLabel}"
-                             Margin="0,0,0,4" />
-                  <TextBlock Text="{Binding HardwareStatus}"
-                             Style="{StaticResource MutedText}"
-                             LineHeight="18"
-                             Margin="0,0,0,10" />
-                  <TextBlock Text="FPS CAPTURE"
-                             Style="{StaticResource MetricLabel}"
-                             Margin="0,0,0,4" />
-                  <TextBlock Text="{Binding FpsStatus}"
-                             Style="{StaticResource MutedText}" />
-                </StackPanel>
-              </Border>
-            </Grid>
+              <Border Height="1"
+                      Background="{StaticResource BorderBrush}"
+                      Margin="0,0,0,18" />
 
-            <Grid Margin="0,14,0,0">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <TextBlock Grid.Column="0"
-                         Text="{Binding ElevationText}"
+              <TextBlock Text="Developer" Style="{StaticResource SubsectionTitle}" Margin="0,0,0,8" />
+              <Grid Margin="0,0,0,18">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="90" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto" />
+                  <RowDefinition Height="Auto" />
+                  <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="Name"
+                           Style="{StaticResource FieldLabel}" Margin="0,0,0,6" />
+                <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding DeveloperName}"
+                           Margin="0,0,0,6" />
+                <TextBlock Grid.Row="1" Grid.Column="0" Text="Role"
+                           Style="{StaticResource FieldLabel}" Margin="0,0,0,6" />
+                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding DeveloperRole}"
+                           Margin="0,0,0,6" />
+                <TextBlock Grid.Row="2" Grid.Column="0" Text="Location"
+                           Style="{StaticResource FieldLabel}" />
+                <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding DeveloperLocation}" />
+              </Grid>
+
+              <Border Height="1"
+                      Background="{StaticResource BorderBrush}"
+                      Margin="0,0,0,18" />
+
+              <TextBlock Text="Description" Style="{StaticResource SubsectionTitle}" Margin="0,0,0,8" />
+              <TextBlock Text="{Binding AboutDescription}"
                          Style="{StaticResource MutedText}"
-                         TextWrapping="Wrap"
-                         VerticalAlignment="Center"
-                         Margin="0,0,10,0" />
-              <Button Grid.Column="1"
-                      Content="Restart as administrator"
-                      Style="{StaticResource SettingsButton}"
-                      Click="RestartElevated_Click"
-                      VerticalAlignment="Center"
-                      Visibility="{Binding IsNotElevated, Converter={StaticResource BoolToVis}}" />
-            </Grid>
-          </StackPanel>
-        </Border>
-
+                         Foreground="{StaticResource TextSecondaryBrush}"
+                         FontSize="13"
+                         LineHeight="21" />
+            </StackPanel>
+          </Border>
+        </ScrollViewer>
       </Grid>
-    </ScrollViewer>
+    </Grid>
 
     <!-- Footer: always visible while scrolling -->
-    <Border Grid.Row="2"
+    <Border x:Name="FooterPanel"
+            Grid.Column="1"
+            Grid.Row="1"
             Margin="26,10,26,22"
             BorderBrush="{StaticResource BorderBrush}"
             BorderThickness="0,1,0,0"

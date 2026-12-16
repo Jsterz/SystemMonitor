@@ -54,6 +54,9 @@ public sealed class SettingsViewModel : ObservableObject
   private string _targetLiveText = "--";
   private OverlayColors _colors = new();
   private OverlayColorOption? _selectedColorOption;
+  private OverlayItemOption? _selectedOverlayItem;
+  private readonly OverlayViewModel _preview = new();
+  private bool _loadingOverlayItems;
   private bool _suppressColorUpdates;
   private bool _refreshingMonitors;
   private int _applySuspensionCount;
@@ -172,8 +175,152 @@ public sealed class SettingsViewModel : ObservableObject
     _selectedColorOption = ColorOptions[0];
     _selectedColorOption.IsSelected = true;
 
+    foreach (var definition in OverlayItemCatalog.Definitions)
+    {
+      var option = new OverlayItemOption(definition);
+      option.Changed += OnOverlayItemChanged;
+      OverlayItems.Add(option);
+    }
+
+    _selectedOverlayItem = OverlayItems.FirstOrDefault(o => o.Enabled) ?? OverlayItems.FirstOrDefault();
+    if (_selectedOverlayItem is not null)
+    {
+      _selectedOverlayItem.IsSelected = true;
+    }
+
+    _preview.LoadSample();
+
     RefreshMonitors();
     LoadFrom(settings);
+  }
+
+  public ObservableCollection<OverlayItemOption> OverlayItems { get; } = new();
+
+  public IReadOnlyList<string> FontFamilies => OverlayItemCatalog.FontFamilies;
+
+  public IReadOnlyList<int> FontSizes => OverlayItemCatalog.FontSizes;
+
+  public ObservableCollection<OverlayItemViewModel> PreviewItems => _preview.Items;
+
+  public OverlayItemOption? SelectedOverlayItem
+  {
+    get => _selectedOverlayItem;
+    set
+    {
+      var previous = _selectedOverlayItem;
+      if (!SetProperty(ref _selectedOverlayItem, value))
+      {
+        return;
+      }
+
+      if (previous is not null)
+      {
+        previous.IsSelected = false;
+      }
+
+      if (value is not null)
+      {
+        value.IsSelected = true;
+      }
+    }
+  }
+
+  public string AppName => "System Monitor";
+
+  public string AppVersionText =>
+      "Version " + (typeof(SettingsViewModel).Assembly.GetName().Version?.ToString(3) ?? "1.0.0");
+
+  public string DeveloperName => "Jsterz";
+
+  public string DeveloperRole => "Developer";
+
+  public string DeveloperLocation => "Remote";
+
+  public string AboutDescription =>
+      "System Monitor is a lightweight, always-on-top gaming overlay for Windows. " +
+      "It surfaces FPS, CPU, GPU, memory, temperatures, clocks, VRAM and fan speeds " +
+      "so you can keep an eye on performance without leaving your game.";
+
+  public void ResetSelectedItemStyle()
+  {
+    if (SelectedOverlayItem is null)
+    {
+      return;
+    }
+
+    // ResetStyle suppresses its own Changed event, so refresh once here.
+    SelectedOverlayItem.ResetStyle();
+    SyncPreview();
+    RaiseSettingsChanged(SettingsChangeArea.Appearance);
+  }
+
+  private void OnOverlayItemChanged(object? sender, EventArgs e)
+  {
+    if (_loadingOverlayItems)
+    {
+      return;
+    }
+
+    SyncPreview();
+    RaiseSettingsChanged(SettingsChangeArea.Appearance);
+  }
+
+  private void SyncPreview()
+  {
+    _preview.ApplyColors(_colors);
+    var styles = new Dictionary<string, OverlayItemSettings>(StringComparer.Ordinal);
+
+    foreach (var option in OverlayItems)
+    {
+      styles[option.Id] = option.ToSettings();
+    }
+
+    _preview.ApplyItems(styles);
+  }
+
+  private void LoadOverlayItems(IReadOnlyDictionary<string, OverlayItemSettings>? items)
+  {
+    _loadingOverlayItems = true;
+
+    try
+    {
+      var normalized = OverlayItemCatalog.Normalize(items);
+
+      foreach (var option in OverlayItems)
+      {
+        option.Load(normalized[option.Id]);
+      }
+
+      var selected = OverlayItems.FirstOrDefault(o => o.Enabled) ?? OverlayItems.FirstOrDefault();
+      SelectedOverlayItem = selected;
+    }
+    finally
+    {
+      _loadingOverlayItems = false;
+    }
+
+    SyncPreview();
+  }
+
+  private void ResetOverlayItems()
+  {
+    _loadingOverlayItems = true;
+
+    try
+    {
+      foreach (var option in OverlayItems)
+      {
+        option.Load(OverlayItemCatalog.CreateDefault(option.Definition));
+      }
+
+      SelectedOverlayItem = OverlayItems.FirstOrDefault(o => o.Enabled) ?? OverlayItems.FirstOrDefault();
+    }
+    finally
+    {
+      _loadingOverlayItems = false;
+    }
+
+    SyncPreview();
   }
 
   public bool IsElevated { get; }
@@ -664,6 +811,7 @@ public sealed class SettingsViewModel : ObservableObject
 
     _colors = defaults;
     RaisePreviewBrushes();
+    _preview.ApplyColors(_colors);
     RaiseSettingsChanged(SettingsChangeArea.Appearance);
   }
 
@@ -699,6 +847,7 @@ public sealed class SettingsViewModel : ObservableObject
       SetMonitorHotkey(defaults.MonitorHotkeyModifiers, defaults.MonitorHotkeyVirtualKey);
       SetPositionHotkey(defaults.PositionHotkeyModifiers, defaults.PositionHotkeyVirtualKey);
       ResetColors();
+      ResetOverlayItems();
     }
 
     RaiseSettingsChanged(SettingsChangeArea.All);
@@ -720,6 +869,7 @@ public sealed class SettingsViewModel : ObservableObject
     // Only the preview properties backed by this colour repaint; a full
     // RaisePreviewBrushes runs on load/reset instead of on every edit.
     RaisePreviewBrush(option.Target);
+    _preview.ApplyColors(_colors);
 
     if (ReferenceEquals(option, SelectedColorOption))
     {
@@ -986,6 +1136,7 @@ public sealed class SettingsViewModel : ObservableObject
       SetMonitorHotkey(settings.MonitorHotkeyModifiers, settings.MonitorHotkeyVirtualKey);
       SetPositionHotkey(settings.PositionHotkeyModifiers, settings.PositionHotkeyVirtualKey);
       LoadColors(settings.Colors);
+      LoadOverlayItems(settings.OverlayItems);
       ErrorMessage = null;
     }
   }
@@ -1013,13 +1164,18 @@ public sealed class SettingsViewModel : ObservableObject
     MonitorHotkeyVirtualKey = MonitorHotkeyVirtualKey,
     PositionHotkeyModifiers = PositionHotkeyModifiers,
     PositionHotkeyVirtualKey = PositionHotkeyVirtualKey,
-    Colors = _colors.Clone()
+    Colors = _colors.Clone(),
+    OverlayItems = OverlayItems.ToDictionary(
+        option => option.Id,
+        option => option.ToSettings(),
+        StringComparer.Ordinal)
   };
 
   private void LoadColors(OverlayColors? colors)
   {
     _colors = (colors ?? new OverlayColors()).Clone();
     _colors.Normalize();
+    _preview.ApplyColors(_colors);
 
     _suppressColorUpdates = true;
     try

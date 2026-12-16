@@ -95,6 +95,13 @@ public sealed class AppSettings
 
   public OverlayColors Colors { get; set; } = new();
 
+  /// <summary>
+  /// Per-item visibility, font family, size and text style for the overlay.
+  /// Keyed by <see cref="OverlayItemDefinition.Id"/>.
+  /// </summary>
+  public Dictionary<string, OverlayItemSettings> OverlayItems { get; set; } =
+      OverlayItemCatalog.CreateDefaults();
+
   public bool ShowOverlayOnStart { get; set; } = true;
 
   public bool StartWithWindows { get; set; }
@@ -125,6 +132,12 @@ public sealed class AppSettings
   {
     var clone = (AppSettings)MemberwiseClone();
     clone.Colors = (Colors ?? new OverlayColors()).Clone();
+    clone.OverlayItems = OverlayItems is null
+        ? OverlayItemCatalog.CreateDefaults()
+        : OverlayItems.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Value?.Clone() ?? new OverlayItemSettings(),
+            StringComparer.Ordinal);
     return clone;
   }
 
@@ -158,6 +171,8 @@ public sealed class AppSettings
 
     Colors ??= new OverlayColors();
     Colors.Normalize();
+
+    OverlayItems = OverlayItemCatalog.Normalize(OverlayItems);
 
     (HotkeyModifiers, HotkeyVirtualKey) = ValidateHotkey(
         HotkeyModifiers, HotkeyVirtualKey,

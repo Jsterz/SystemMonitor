@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using SystemMonitor.Interop;
 using SystemMonitor.Models;
 using SystemMonitor.ViewModels;
@@ -21,6 +22,18 @@ public partial class MainWindow : Window
   private bool _positioned;
   private bool _loading;
   private bool? _twoColumnLayout;
+  private bool? _compactSwatches;
+  private bool _initialSizeApplied;
+
+  private enum ShellPage
+  {
+    Settings,
+    Customize,
+    About
+  }
+
+  private ShellPage _activePage = ShellPage.Settings;
+  private int _navigationVersion;
 
   // Hotkey-capture plumbing: the outermost apply's outcome inside a
   // capture is what the capture box reacts to; the revert's nested apply
@@ -50,7 +63,69 @@ public partial class MainWindow : Window
     _viewModel.SettingsChanged += OnSettingsChanged;
 
     SizeChanged += OnSizeChanged;
+    Loaded += OnLoadedForInitialSizing;
     UpdateCardLayout();
+  }
+
+  private void OnLoadedForInitialSizing(object sender, RoutedEventArgs e)
+  {
+    // Size the window on first open so the General card (the landing
+    // content) is fully visible without scrolling; a scrollbar still
+    // appears if content is taller than the chosen height.
+    if (_initialSizeApplied)
+    {
+      return;
+    }
+
+    _initialSizeApplied = true;
+    ApplyInitialGeneralHeight();
+  }
+
+  private void ApplyInitialGeneralHeight()
+  {
+    if (_activePage != ShellPage.Settings)
+    {
+      return;
+    }
+
+    var area = SystemParameters.WorkArea;
+    if (area.Width <= 0 || area.Height <= 0)
+    {
+      return;
+    }
+
+    GeneralCard.UpdateLayout();
+    var cardHeight = GeneralCard.ActualHeight;
+    if (cardHeight <= 0)
+    {
+      return;
+    }
+
+    var footerHeight = FooterPanel.ActualHeight
+        + FooterPanel.Margin.Top
+        + FooterPanel.Margin.Bottom;
+    var chromeHeight = SystemParameters.WindowCaptionHeight
+        + (SystemParameters.ResizeFrameVerticalBorderWidth * 2)
+        + 4;
+    var needed = ContentHost.Margin.Top
+        + cardHeight
+        + GeneralCard.Margin.Bottom
+        + CardsGrid.Margin.Bottom
+        + footerHeight
+        + chromeHeight;
+    var maxHeight = Math.Max(MinHeight, area.Height);
+    var target = Math.Clamp(Math.Ceiling(needed), MinHeight, maxHeight);
+
+    if (Math.Abs(Height - target) > 1)
+    {
+      Height = target;
+
+      if (_positioned)
+      {
+        Left = area.Left + Math.Max(0, (area.Width - Width) / 2);
+        Top = area.Top + Math.Max(0, (area.Height - Height) / 2);
+      }
+    }
   }
 
   private void OnSettingsChanged(SettingsChangeArea area)
@@ -306,9 +381,10 @@ public partial class MainWindow : Window
 
   private void UpdateCardLayout()
   {
-    // One long column by default; pair the cards into two rows when the
-    // window is wide enough, such as when it is maximized.
-    var useTwoColumns = WindowState == WindowState.Maximized || ActualWidth >= 980;
+    // One long column by default; pair the cards into two columns when the
+    // window is wide enough to give each card room beside the side menu,
+    // such as when it is maximized.
+    var useTwoColumns = WindowState == WindowState.Maximized || ActualWidth >= 1160;
 
     if (useTwoColumns != _twoColumnLayout)
     {
@@ -318,41 +394,201 @@ public partial class MainWindow : Window
       {
         PlaceCard(GeneralCard, 0, 0, 1, new Thickness(0, 0, 8, 16));
         PlaceCard(OverlayCard, 0, 1, 1, new Thickness(8, 0, 0, 16));
-        PlaceCard(ColorsCard, 1, 0, 1, new Thickness(0, 0, 8, 16));
-        PlaceCard(StatusCard, 1, 1, 1, new Thickness(8, 0, 0, 16));
+        PlaceCard(StatusCard, 1, 0, 2, new Thickness(0, 0, 0, 16));
       }
       else
       {
         PlaceCard(GeneralCard, 0, 0, 2, new Thickness(0, 0, 0, 16));
         PlaceCard(OverlayCard, 1, 0, 2, new Thickness(0, 0, 0, 16));
-        PlaceCard(ColorsCard, 2, 0, 2, new Thickness(0, 0, 0, 16));
-        PlaceCard(StatusCard, 3, 0, 2, new Thickness(0, 0, 0, 16));
+        PlaceCard(StatusCard, 2, 0, 2, new Thickness(0, 0, 0, 16));
       }
 
-      // Only rework the inner layouts when the column threshold actually
-      // flips (SizeChanged fires continuously while resizing).
-      UpdateCustomizeLayout(useTwoColumns);
       UpdateStatusLayout(useTwoColumns);
     }
+
+    // The colour chip grid adapts continuously while the window resizes.
+    UpdateCustomizeLayout();
   }
 
-  private void UpdateCustomizeLayout(bool useTwoColumns)
+  private void UpdateCustomizeLayout()
   {
     // The preview and editing panels live side by side in a single scaled row
-    // that is anchored to the left edge, above the colour selection. The card
-    // is half width in the two-column layout, so use the compact chip grid.
+    // that is anchored to the left edge, above the colour selection.
     Grid.SetRow(CustomizeSwatches, 1);
     Grid.SetRow(CustomizeGroups, 2);
 
-    if (useTwoColumns)
+    // Small card: 6 compact columns lay the 12 colour chips out in 2 rows
+    // with wrapped (never truncated) labels. Larger card: 4 roomy columns.
+    var available = ColorsCard.ActualWidth > 0 && ColorsCard.IsVisible
+        ? ColorsCard.ActualWidth
+        : ContentHost.ActualWidth;
+    if (available <= 0)
     {
-      CustomizeGroupsWide.Visibility = Visibility.Collapsed;
-      CustomizeGroupsNarrow.Visibility = Visibility.Visible;
+      available = Math.Max(320, ActualWidth - 252);
     }
-    else
+
+    var compact = available < 700;
+    if (compact == _compactSwatches)
     {
-      CustomizeGroupsWide.Visibility = Visibility.Visible;
-      CustomizeGroupsNarrow.Visibility = Visibility.Collapsed;
+      return;
+    }
+
+    _compactSwatches = compact;
+    CustomizeGroupsCompact.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+    CustomizeGroupsWide.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+  }
+
+  private void Nav_Checked(object sender, RoutedEventArgs e)
+  {
+    if (!IsLoaded || ContentHost is null || sender is not RadioButton { Tag: string tag })
+    {
+      return;
+    }
+
+    var page = tag switch
+    {
+      "Customize" => ShellPage.Customize,
+      "About" => ShellPage.About,
+      _ => ShellPage.Settings
+    };
+
+    NavigateTo(page);
+  }
+
+  private FrameworkElement GetPage(ShellPage page) => page switch
+  {
+    ShellPage.Customize => CustomizePage,
+    ShellPage.About => AboutPage,
+    _ => SettingsPage
+  };
+
+  private static TranslateTransform EnsureTranslate(UIElement element)
+  {
+    if (element.RenderTransform is TranslateTransform existing)
+    {
+      return existing;
+    }
+
+    var transform = new TranslateTransform();
+    element.RenderTransform = transform;
+    return transform;
+  }
+
+  private void NavigateTo(ShellPage page)
+  {
+    if (page == _activePage)
+    {
+      return;
+    }
+
+    var version = ++_navigationVersion;
+    var direction = page > _activePage ? 1 : -1;
+    var outgoing = GetPage(_activePage);
+    var incoming = GetPage(page);
+    var pages = new[] { SettingsPage, CustomizePage, AboutPage };
+
+    // Cancel any in-flight animations so rapid tab clicks never leave a
+    // page half-visible or stuck off-screen.
+    foreach (var candidate in pages)
+    {
+      candidate.BeginAnimation(OpacityProperty, null);
+      EnsureTranslate(candidate).BeginAnimation(TranslateTransform.XProperty, null);
+    }
+
+    foreach (var candidate in pages)
+    {
+      if (!ReferenceEquals(candidate, outgoing) && !ReferenceEquals(candidate, incoming))
+      {
+        candidate.Visibility = Visibility.Collapsed;
+        candidate.Opacity = 1;
+        candidate.IsHitTestVisible = true;
+        EnsureTranslate(candidate).X = 0;
+      }
+    }
+
+    _activePage = page;
+
+    if (outgoing.Visibility != Visibility.Visible)
+    {
+      outgoing.Visibility = Visibility.Collapsed;
+      outgoing.Opacity = 1;
+      EnsureTranslate(outgoing).X = 0;
+      incoming.Visibility = Visibility.Visible;
+      incoming.Opacity = 1;
+      incoming.IsHitTestVisible = true;
+      EnsureTranslate(incoming).X = 0;
+      RefreshPageLayout(page);
+      return;
+    }
+
+    var outgoingTransform = EnsureTranslate(outgoing);
+    var incomingTransform = EnsureTranslate(incoming);
+
+    outgoing.Visibility = Visibility.Visible;
+    outgoing.Opacity = 1;
+    outgoing.IsHitTestVisible = false;
+    outgoingTransform.X = 0;
+
+    incoming.Visibility = Visibility.Visible;
+    incoming.Opacity = 0;
+    incoming.IsHitTestVisible = false;
+    incomingTransform.X = 36 * direction;
+
+    var outDuration = TimeSpan.FromMilliseconds(130);
+    var slideOut = new DoubleAnimation(0, -28 * direction, outDuration)
+    {
+      EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+    };
+    var fadeOut = new DoubleAnimation(1, 0, outDuration)
+    {
+      EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+    };
+
+    fadeOut.Completed += (_, _) =>
+    {
+      if (version != _navigationVersion)
+      {
+        return;
+      }
+
+      outgoing.Visibility = Visibility.Collapsed;
+      outgoing.Opacity = 1;
+      outgoing.IsHitTestVisible = true;
+      outgoingTransform.X = 0;
+
+      incoming.IsHitTestVisible = true;
+      RefreshPageLayout(page);
+
+      var inDuration = TimeSpan.FromMilliseconds(180);
+      var fadeIn = new DoubleAnimation(0, 1, inDuration)
+      {
+        EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+      };
+      var slideIn = new DoubleAnimation(incomingTransform.X, 0, inDuration)
+      {
+        EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+      };
+
+      incoming.BeginAnimation(OpacityProperty, fadeIn);
+      incomingTransform.BeginAnimation(TranslateTransform.XProperty, slideIn);
+    };
+
+    outgoingTransform.BeginAnimation(TranslateTransform.XProperty, slideOut);
+    outgoing.BeginAnimation(OpacityProperty, fadeOut);
+  }
+
+  private void RefreshPageLayout(ShellPage page)
+  {
+    if (page == ShellPage.Customize)
+    {
+      // The Customize page becomes measurable only once visible, so let
+      // its responsive chip grid pick the right row layout now.
+      UpdateCustomizeLayout();
+    }
+    else if (page == ShellPage.Settings && !_initialSizeApplied)
+    {
+      // Layout pass for the default landing page.
+      UpdateCardLayout();
     }
   }
 
@@ -422,6 +658,7 @@ public partial class MainWindow : Window
     // cannot keep it (or fire applies) alive.
     _viewModel.SettingsChanged -= OnSettingsChanged;
     SizeChanged -= OnSizeChanged;
+    Loaded -= OnLoadedForInitialSizing;
 
     base.OnClosed(e);
   }
@@ -520,6 +757,31 @@ public partial class MainWindow : Window
   }
 
   private void ResetSelectedColor_Click(object sender, RoutedEventArgs e) => _viewModel.ResetSelectedColor();
+
+  private void ResetSelectedItemStyle_Click(object sender, RoutedEventArgs e) =>
+      _viewModel.ResetSelectedItemStyle();
+
+  private void PreviewOverlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+  {
+    // Clicking a colour region in the live mockup selects that colour for
+    // editing; the shared overlay item templates tag each element with its
+    // OverlayColorTarget name.
+    if (e.OriginalSource is not DependencyObject source)
+    {
+      return;
+    }
+
+    for (var current = source; current is not null; current = VisualTreeHelper.GetParent(current))
+    {
+      if (current is FrameworkElement { Tag: string tag } &&
+          Enum.TryParse<OverlayColorTarget>(tag, out var target))
+      {
+        _viewModel.SelectColor(target);
+        e.Handled = true;
+        return;
+      }
+    }
+  }
 
   private void RefreshMonitors_Click(object sender, RoutedEventArgs e)
   {

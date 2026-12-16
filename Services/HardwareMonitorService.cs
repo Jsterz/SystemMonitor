@@ -1,4 +1,5 @@
 using LibreHardwareMonitor.Hardware;
+using SystemMonitor.Models;
 
 namespace SystemMonitor.Services;
 
@@ -11,7 +12,15 @@ public readonly record struct HardwareReading(
     string Status,
     bool CpuDetected,
     bool GpuDetected,
-    bool GpuIsIntegrated);
+    bool GpuIsIntegrated,
+    double? CpuClockMhz = null,
+    double? FanRpm = null,
+    double? GpuClockMhz = null,
+    double? GpuVramUsedMb = null,
+    double? GpuVramTotalMb = null,
+    double? GpuFanRpm = null,
+    IReadOnlyList<GpuStats>? Gpus = null,
+    double? GpuVramTempC = null);
 
 public sealed class HardwareMonitorService : IDisposable
 {
@@ -25,6 +34,7 @@ public sealed class HardwareMonitorService : IDisposable
   private Computer? _computer;
   private IHardware? _cpu;
   private readonly List<IHardware> _gpus = new();
+  private readonly List<IHardware> _extraHardware = new();
   private IHardware? _primaryGpu;
   private bool _opened;
   private DateTime _nextRetryUtc = DateTime.MinValue;
@@ -58,14 +68,25 @@ public sealed class HardwareMonitorService : IDisposable
           UpdateHardware(gpu);
         }
 
+        foreach (var hardware in _extraHardware)
+        {
+          UpdateHardware(hardware);
+        }
+
         var cpuTemp = ReadCpuTemperature();
+        var cpuClock = ReadCpuClockMhz();
         var gpuReadings = _gpus
             .Select(gpu => new GpuReading(
                 gpu,
                 gpu.Name,
                 ReadGpuUsage(gpu),
                 ReadGpuTemperature(gpu),
-                IsIntegratedGpu(gpu.Name)))
+                IsIntegratedGpu(gpu.Name),
+                ReadGpuClockMhz(gpu),
+                ReadGpuVramUsedMb(gpu),
+                ReadGpuVramTotalMb(gpu),
+                ReadGpuFanRpm(gpu),
+                ReadGpuVramTempC(gpu)))
             .ToList();
 
         // _primaryGpu is the external GPU chosen when the sensors opened.
@@ -74,6 +95,20 @@ public sealed class HardwareMonitorService : IDisposable
             ? -1
             : gpuReadings.FindIndex(g => ReferenceEquals(g.Hardware, _primaryGpu));
         var displayed = SelectDisplayedGpu(gpuReadings, preferredIndex);
+
+        var fanRpm = ReadOverallFanRpm(gpuReadings);
+        var gpus = gpuReadings
+            .Select(g => new GpuStats(
+                g.Name,
+                g.IsIntegrated,
+                g.UsagePercent,
+                g.TempC,
+                g.ClockMhz,
+                g.VramUsedMb,
+                g.VramTotalMb,
+                g.FanRpm,
+                g.VramTempC))
+            .ToList();
 
         var status = BuildStatus(cpuTemp, gpuReadings);
         return new HardwareReading(
@@ -85,7 +120,15 @@ public sealed class HardwareMonitorService : IDisposable
             status,
             _cpu is not null,
             gpuReadings.Count > 0,
-            displayed?.IsIntegrated ?? false);
+            displayed?.IsIntegrated ?? false,
+            cpuClock,
+            fanRpm,
+            displayed?.ClockMhz,
+            displayed?.VramUsedMb,
+            displayed?.VramTotalMb,
+            displayed?.FanRpm,
+            gpus,
+            displayed?.VramTempC);
       }
       catch (Exception)
       {
@@ -111,8 +154,8 @@ public sealed class HardwareMonitorService : IDisposable
         IsCpuEnabled = true,
         IsGpuEnabled = true,
         IsMemoryEnabled = false,
-        IsMotherboardEnabled = false,
-        IsControllerEnabled = false,
+        IsMotherboardEnabled = true,
+        IsControllerEnabled = true,
         IsNetworkEnabled = false,
         IsStorageEnabled = false,
         IsPsuEnabled = false,
@@ -126,6 +169,9 @@ public sealed class HardwareMonitorService : IDisposable
       _gpus.Clear();
       _gpus.AddRange(computer.Hardware.Where(h =>
           h.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel));
+      _extraHardware.Clear();
+      _extraHardware.AddRange(computer.Hardware.Where(h =>
+          !ReferenceEquals(h, _cpu) && !_gpus.Contains(h)));
       _primaryGpu = SelectPrimaryGpu(_gpus);
       _opened = true;
       _status = "Hardware sensors connected.";
@@ -341,6 +387,160 @@ public sealed class HardwareMonitorService : IDisposable
   private static bool IsValidTemperature(float? value) =>
       value.HasValue && value.Value > 1 && value.Value < 150;
 
+  private double? ReadCpuClockMhz()
+  {
+    if (_cpu is null)
+    {
+      return null;
+    }
+
+    var clocks = EnumerateSensors(_cpu)
+        .Where(s => s.SensorType == SensorType.Clock && s.Value is > 200 and < 7000)
+        .ToList();
+
+    if (clocks.Count == 0)
+    {
+      return null;
+    }
+
+    // Prefer core/package clocks over bus or memory clocks.
+    var cores = clocks
+        .Where(s =>
+            s.Name.Contains("Core", StringComparison.OrdinalIgnoreCase) ||
+            s.Name.Contains("CPU", StringComparison.OrdinalIgnoreCase) ||
+            s.Name.Contains("Package", StringComparison.OrdinalIgnoreCase))
+        .ToList();
+    var candidates = cores.Count > 0 ? cores : clocks;
+    return candidates.Max(s => (double)s.Value!.Value);
+  }
+
+  private static double? ReadGpuClockMhz(IHardware gpu)
+  {
+    var clocks = EnumerateSensors(gpu)
+        .Where(s => s.SensorType == SensorType.Clock && s.Value is > 50 and < 6000)
+        .Where(s => !s.Name.Contains("Memory", StringComparison.OrdinalIgnoreCase) &&
+                    !s.Name.Contains("Video", StringComparison.OrdinalIgnoreCase))
+        .ToList();
+
+    if (clocks.Count == 0)
+    {
+      return null;
+    }
+
+    var core = clocks.FirstOrDefault(s =>
+                   s.Name.Contains("GPU Core", StringComparison.OrdinalIgnoreCase) ||
+                   s.Name.Contains("Graphics", StringComparison.OrdinalIgnoreCase) ||
+                   s.Name.Equals("Core", StringComparison.OrdinalIgnoreCase))
+               ?? clocks[0];
+    return core.Value;
+  }
+
+  private static bool IsMemorySensorType(SensorType type)
+  {
+    if (type == SensorType.SmallData)
+    {
+      return true;
+    }
+
+    var name = type.ToString();
+    return name is "MemoryUsed" or "MemoryAvailable" or "MemoryTotal";
+  }
+
+  private static double? ReadGpuVramUsedMb(IHardware gpu)
+  {
+    var sensors = EnumerateSensors(gpu)
+        .Where(s => IsMemorySensorType(s.SensorType) && s.Value is > 0)
+        .ToList();
+
+    var used = sensors.FirstOrDefault(s =>
+        s.SensorType.ToString() == "MemoryUsed" ||
+        (s.Name.Contains("Memory", StringComparison.OrdinalIgnoreCase) &&
+         s.Name.Contains("Used", StringComparison.OrdinalIgnoreCase)) ||
+        (s.Name.Contains("VRAM", StringComparison.OrdinalIgnoreCase) &&
+         s.Name.Contains("Used", StringComparison.OrdinalIgnoreCase)));
+    return used?.Value;
+  }
+
+  private static double? ReadGpuVramTotalMb(IHardware gpu)
+  {
+    var sensors = EnumerateSensors(gpu)
+        .Where(s => IsMemorySensorType(s.SensorType) && s.Value is > 0)
+        .ToList();
+
+    var total = sensors.FirstOrDefault(s =>
+        s.SensorType.ToString() == "MemoryTotal" ||
+        (s.Name.Contains("Memory", StringComparison.OrdinalIgnoreCase) &&
+         s.Name.Contains("Total", StringComparison.OrdinalIgnoreCase)) ||
+        (s.Name.Contains("VRAM", StringComparison.OrdinalIgnoreCase) &&
+         s.Name.Contains("Total", StringComparison.OrdinalIgnoreCase)));
+    return total?.Value;
+  }
+
+  private static double? ReadGpuVramTempC(IHardware gpu)
+  {
+    var sensor = EnumerateSensors(gpu)
+        .Where(s => s.SensorType == SensorType.Temperature && IsValidTemperature(s.Value))
+        .FirstOrDefault(s =>
+            s.Name.Contains("Memory", StringComparison.OrdinalIgnoreCase) ||
+            s.Name.Contains("VRAM", StringComparison.OrdinalIgnoreCase));
+    return sensor?.Value;
+  }
+
+  private static double? ReadGpuFanRpm(IHardware gpu)
+  {
+    var fans = EnumerateSensors(gpu)
+        .Where(s => s.SensorType == SensorType.Fan && s.Value is > 0)
+        .Select(s => (double)s.Value!.Value)
+        .ToList();
+
+    return fans.Count > 0 ? fans.Max() : null;
+  }
+
+  private double? ReadOverallFanRpm(IReadOnlyList<GpuReading> gpuReadings)
+  {
+    var fans = new List<double>();
+
+    if (_cpu is not null)
+    {
+      fans.AddRange(EnumerateSensors(_cpu)
+          .Where(s => s.SensorType == SensorType.Fan && s.Value is > 0)
+          .Select(s => (double)s.Value!.Value));
+    }
+
+    foreach (var hardware in _extraHardware)
+    {
+      fans.AddRange(EnumerateSensors(hardware)
+          .Where(s => s.SensorType == SensorType.Fan && s.Value is > 0)
+          .Select(s => (double)s.Value!.Value));
+    }
+
+    foreach (var gpu in gpuReadings)
+    {
+      if (gpu.FanRpm is { } rpm)
+      {
+        fans.Add(rpm);
+      }
+    }
+
+    return fans.Count > 0 ? fans.Max() : null;
+  }
+
+  private static IEnumerable<ISensor> EnumerateSensors(IHardware hardware)
+  {
+    foreach (var sensor in hardware.Sensors)
+    {
+      yield return sensor;
+    }
+
+    foreach (var subHardware in hardware.SubHardware)
+    {
+      foreach (var sensor in EnumerateSensors(subHardware))
+      {
+        yield return sensor;
+      }
+    }
+  }
+
   private static int TemperatureScore(string name)
   {
     if (name.Contains("Package", StringComparison.OrdinalIgnoreCase))
@@ -412,6 +612,7 @@ public sealed class HardwareMonitorService : IDisposable
     _computer = null;
     _cpu = null;
     _gpus.Clear();
+    _extraHardware.Clear();
     _primaryGpu = null;
     _opened = false;
   }
@@ -435,5 +636,10 @@ public sealed class HardwareMonitorService : IDisposable
       string Name,
       double? UsagePercent,
       double? TempC,
-      bool IsIntegrated);
+      bool IsIntegrated,
+      double? ClockMhz,
+      double? VramUsedMb,
+      double? VramTotalMb,
+      double? FanRpm,
+      double? VramTempC);
 }

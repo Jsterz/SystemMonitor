@@ -14,21 +14,21 @@
         SnapsToDevicePixels="True"
         UseLayoutRounding="True"
         TextOptions.TextFormattingMode="Display">
-  <!-- No explicit Width/Height: the window auto-sizes to the 330px design
-       content below, and ApplyLayout's SetWindowPos (raised from
-       SourceInitialized, still before the first paint) gives it the
-       resolution/DPI-scaled size. A stale fixed height here would clip
-       the taller content on the pre-layout frame. -->
+  <!-- No explicit Width/Height: the window auto-sizes to the enabled item
+       rows below (min 300px design width), and ApplyLayout's SetWindowPos
+       (raised from SourceInitialized, still before the first paint) gives
+       it the resolution/DPI-scaled size. A stale fixed size here would clip
+       taller/wider content on the pre-layout frame. -->
 
   <!-- No ToolTips here: the window is click-through (WS_EX_TRANSPARENT),
        so it never receives the mouse hover a tooltip needs. -->
-  <!-- Top-left aligned at its 330px design width: with the default Stretch
+  <!-- Top-left aligned at its design width: with the default Stretch
        alignment WPF centres an explicitly-sized element in the (larger,
        DPI/resolution-scaled) window slot, and the RenderTransform scale in
        ApplyLayout would then push the right/bottom edges outside the window
        (clipped on high-DPI/high-resolution monitors). -->
   <Border x:Name="RootBorder"
-          Width="330"
+          MinWidth="300"
           HorizontalAlignment="Left"
           VerticalAlignment="Top"
           Background="{Binding BackgroundBrush}"
@@ -36,257 +36,8 @@
           BorderThickness="1"
           CornerRadius="12"
           Padding="14,12,14,10">
-    <Grid>
-      <Grid.RowDefinitions>
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
-      </Grid.RowDefinitions>
-
-      <!-- FPS -->
-      <Grid Grid.Row="0" Margin="0,0,0,12">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="*" />
-          <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
-
-        <TextBlock Grid.Column="0"
-                   Text="{Binding FpsText}"
-                   FontFamily="{StaticResource MonoFont}"
-                   FontSize="42"
-                   FontWeight="Bold"
-                   LineHeight="42"
-                   Foreground="{Binding FpsBrush}"
-                   VerticalAlignment="Bottom" />
-        <TextBlock Grid.Column="1"
-                   Text="FPS"
-                   FontSize="11"
-                   FontWeight="Bold"
-                   Foreground="{Binding HeadingBrush}"
-                   Margin="6,0,0,7"
-                   VerticalAlignment="Bottom" />
-
-        <Border Grid.Column="2"
-                Width="88"
-                Height="38"
-                Margin="10,0,10,4"
-                HorizontalAlignment="Center"
-                VerticalAlignment="Bottom"
-                Background="{Binding PanelBrush}"
-                BorderBrush="{Binding PanelBrush}"
-                BorderThickness="1"
-                CornerRadius="6"
-                Padding="4,2">
-          <Grid>
-            <Line X1="0"
-                  Y1="16"
-                  X2="78"
-                  Y2="16"
-                  Stroke="{Binding BarTrackBrush}"
-                  StrokeThickness="1"
-                  IsHitTestVisible="False" />
-            <Polyline Points="{Binding FpsHistoryPoints}"
-                      Stroke="{Binding GraphBrush}"
-                      StrokeThickness="1.5"
-                      StrokeLineJoin="Round"
-                      StrokeStartLineCap="Round"
-                      StrokeEndLineCap="Round"
-                      SnapsToDevicePixels="True"
-                      IsHitTestVisible="False" />
-          </Grid>
-        </Border>
-
-        <StackPanel Grid.Column="3"
-                    Orientation="Horizontal"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Bottom"
-                    Margin="0,0,0,4">
-          <StackPanel>
-            <TextBlock Text="AVG"
-                       FontSize="9"
-                       FontWeight="Bold"
-                       Foreground="{Binding HeadingBrush}"
-                       HorizontalAlignment="Right" />
-            <TextBlock Text="{Binding AverageText}"
-                       FontFamily="{StaticResource MonoFont}"
-                       FontSize="14"
-                       FontWeight="SemiBold"
-                       Foreground="{Binding ValueBrush}"
-                       HorizontalAlignment="Right" />
-          </StackPanel>
-          <StackPanel Margin="18,0,0,0">
-            <TextBlock Text="1% LOW"
-                       FontSize="9"
-                       FontWeight="Bold"
-                       Foreground="{Binding HeadingBrush}"
-                       HorizontalAlignment="Right" />
-            <TextBlock Text="{Binding LowText}"
-                       FontFamily="{StaticResource MonoFont}"
-                       FontSize="14"
-                       FontWeight="SemiBold"
-                       Foreground="{Binding ValueBrush}"
-                       HorizontalAlignment="Right" />
-          </StackPanel>
-        </StackPanel>
-      </Grid>
-
-      <!-- CPU -->
-      <Grid Grid.Row="1" Margin="0,0,0,7">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="64" />
-          <ColumnDefinition Width="*" />
-          <ColumnDefinition Width="96" />
-        </Grid.ColumnDefinitions>
-        <StackPanel Grid.Column="0"
-                    VerticalAlignment="Center"
-                    Margin="0,0,6,0">
-          <TextBlock Text="CPU"
-                     FontSize="10"
-                     FontWeight="Bold"
-                     Foreground="{Binding HeadingBrush}" />
-          <TextBlock Text="{Binding CpuModelText}"
-                     FontSize="8"
-                     Foreground="{Binding HeadingBrush}"
-                     Opacity="0.75"
-                     TextTrimming="CharacterEllipsis" />
-        </StackPanel>
-        <ProgressBar Grid.Column="1"
-                     Style="{StaticResource OverlayBar}"
-                     Background="{Binding BarTrackBrush}"
-                     Foreground="{Binding CpuBarBrush}"
-                     Value="{Binding CpuValue, Mode=OneWay}"
-                     Margin="0,0,10,0"
-                     VerticalAlignment="Center" />
-        <StackPanel Grid.Column="2"
-                    Orientation="Horizontal"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Center">
-          <TextBlock Text="{Binding CpuUsageText}"
-                     FontFamily="{StaticResource MonoFont}"
-                     FontSize="11"
-                     Foreground="{Binding ValueBrush}" />
-          <TextBlock Text="·"
-                     FontFamily="{StaticResource MonoFont}"
-                     FontSize="11"
-                     Foreground="{Binding HeadingBrush}"
-                     Margin="6,0" />
-          <TextBlock Text="{Binding CpuTempText}"
-                     FontFamily="{StaticResource MonoFont}"
-                     FontSize="11"
-                     FontWeight="SemiBold"
-                     Foreground="{Binding CpuTempBrush}" />
-        </StackPanel>
-      </Grid>
-
-      <!-- GPU -->
-      <Grid Grid.Row="2" Margin="0,0,0,7">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="64" />
-          <ColumnDefinition Width="*" />
-          <ColumnDefinition Width="96" />
-        </Grid.ColumnDefinitions>
-        <StackPanel Grid.Column="0"
-                    VerticalAlignment="Center"
-                    Margin="0,0,6,0">
-          <TextBlock Text="GPU"
-                     FontSize="10"
-                     FontWeight="Bold"
-                     Foreground="{Binding HeadingBrush}" />
-          <TextBlock Text="{Binding GpuModelText}"
-                     FontSize="8"
-                     Foreground="{Binding HeadingBrush}"
-                     Opacity="0.75"
-                     TextTrimming="CharacterEllipsis" />
-        </StackPanel>
-        <ProgressBar Grid.Column="1"
-                     Style="{StaticResource OverlayBar}"
-                     Background="{Binding BarTrackBrush}"
-                     Foreground="{Binding GpuBarBrush}"
-                     Value="{Binding GpuValue, Mode=OneWay}"
-                     Margin="0,0,10,0"
-                     VerticalAlignment="Center" />
-        <StackPanel Grid.Column="2"
-                    Orientation="Horizontal"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Center">
-          <TextBlock Text="{Binding GpuUsageText}"
-                     FontFamily="{StaticResource MonoFont}"
-                     FontSize="11"
-                     Foreground="{Binding ValueBrush}" />
-          <TextBlock Text="·"
-                     FontFamily="{StaticResource MonoFont}"
-                     FontSize="11"
-                     Foreground="{Binding HeadingBrush}"
-                     Margin="6,0" />
-          <TextBlock Text="{Binding GpuTempText}"
-                     FontFamily="{StaticResource MonoFont}"
-                     FontSize="11"
-                     FontWeight="SemiBold"
-                     Foreground="{Binding GpuTempBrush}" />
-        </StackPanel>
-      </Grid>
-
-      <!-- RAM -->
-      <Grid Grid.Row="3">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="64" />
-          <ColumnDefinition Width="*" />
-          <ColumnDefinition Width="96" />
-        </Grid.ColumnDefinitions>
-        <StackPanel Grid.Column="0"
-                    VerticalAlignment="Center"
-                    Margin="0,0,6,0">
-          <TextBlock Text="RAM"
-                     FontSize="10"
-                     FontWeight="Bold"
-                     Foreground="{Binding HeadingBrush}" />
-          <TextBlock Text="{Binding RamModelText}"
-                     FontSize="8"
-                     Foreground="{Binding HeadingBrush}"
-                     Opacity="0.75"
-                     TextTrimming="CharacterEllipsis" />
-        </StackPanel>
-        <ProgressBar Grid.Column="1"
-                     Style="{StaticResource OverlayBar}"
-                     Background="{Binding BarTrackBrush}"
-                     Foreground="{Binding RamBarBrush}"
-                     Value="{Binding RamValue, Mode=OneWay}"
-                     Margin="0,0,10,0"
-                     VerticalAlignment="Center" />
-        <TextBlock Grid.Column="2"
-                   Text="{Binding RamText}"
-                   FontFamily="{StaticResource MonoFont}"
-                   FontSize="11"
-                   Foreground="{Binding ValueBrush}"
-                   HorizontalAlignment="Right"
-                   VerticalAlignment="Center" />
-      </Grid>
-
-      <!-- Measured application -->
-      <Grid Grid.Row="4" Margin="0,7,0,0">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="Auto" MinWidth="38" />
-          <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
-        <TextBlock Grid.Column="0"
-                   Text="TARGET"
-                   FontSize="10"
-                   FontWeight="Bold"
-                   Foreground="{Binding HeadingBrush}"
-                   VerticalAlignment="Center"
-                   Margin="0,0,8,0" />
-        <TextBlock Grid.Column="1"
-                   Text="{Binding ProcessLabel}"
-                   HorizontalAlignment="Right"
-                   FontSize="10"
-                   Foreground="{Binding ValueBrush}"
-                   TextTrimming="CharacterEllipsis"
-                   VerticalAlignment="Center" />
-      </Grid>
-    </Grid>
+    <ItemsControl ItemsSource="{Binding Items}"
+                  ItemTemplate="{StaticResource OverlayItemPresenterTemplate}"
+                  Focusable="False" />
   </Border>
 </Window>
