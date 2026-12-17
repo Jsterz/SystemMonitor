@@ -144,7 +144,9 @@ public partial class OverlayWindow : Window
   private void ApplySettingsCore(AppSettings settings, bool forceLayout)
   {
     var itemsChanged = forceLayout ||
-        !OverlayItemCatalog.StylesEqual(_settings.OverlayItems, settings.OverlayItems);
+        !OverlayItemCatalog.StylesEqual(_settings.OverlayItems, settings.OverlayItems) ||
+        !OverlayItemCatalog.NormalizeOrder(_settings.OverlayItemOrder)
+            .SequenceEqual(OverlayItemCatalog.NormalizeOrder(settings.OverlayItemOrder));
     var needsLayout = itemsChanged ||
         !string.Equals(_settings.MonitorDeviceName, settings.MonitorDeviceName, StringComparison.OrdinalIgnoreCase) ||
         _settings.OverlayCorner != settings.OverlayCorner ||
@@ -159,6 +161,7 @@ public partial class OverlayWindow : Window
         StringComparison.OrdinalIgnoreCase);
 
     _settings = settings.Clone();
+    RootBorder.BorderThickness = new Thickness(_settings.OverlayBorderThickness);
 
     if (needsPalette)
     {
@@ -167,7 +170,7 @@ public partial class OverlayWindow : Window
 
     if (itemsChanged)
     {
-      _viewModel.ApplyItems(_settings.OverlayItems);
+      _viewModel.ApplyItems(_settings.OverlayItems, _settings.OverlayItemOrder);
     }
 
     if (dataMonitorChanged)

@@ -69,6 +69,9 @@ public sealed class AppSettings
   /// </summary>
   public int OverlayScalePercent { get; set; } = 100;
 
+  /// <summary>Thickness of the overlay window border, in pixels (1-8).</summary>
+  public int OverlayBorderThickness { get; set; } = 1;
+
   /// <summary>
   /// When true, the overlay hides while the mouse hovers it so the content
   /// behind it stays visible and clickable.
@@ -102,6 +105,14 @@ public sealed class AppSettings
   public Dictionary<string, OverlayItemSettings> OverlayItems { get; set; } =
       OverlayItemCatalog.CreateDefaults();
 
+  /// <summary>
+  /// Display order of overlay items (catalogue ids). Drives both the live
+  /// overlay and the Customize preview. Missing/unknown ids are repaired on
+  /// normalize.
+  /// </summary>
+  public List<string> OverlayItemOrder { get; set; } =
+      OverlayItemCatalog.Definitions.Select(d => d.Id).ToList();
+
   public bool ShowOverlayOnStart { get; set; } = true;
 
   public bool StartWithWindows { get; set; }
@@ -132,12 +143,16 @@ public sealed class AppSettings
   {
     var clone = (AppSettings)MemberwiseClone();
     clone.Colors = (Colors ?? new OverlayColors()).Clone();
+    clone.OverlayBorderThickness = OverlayBorderThickness;
     clone.OverlayItems = OverlayItems is null
         ? OverlayItemCatalog.CreateDefaults()
         : OverlayItems.ToDictionary(
             pair => pair.Key,
             pair => pair.Value?.Clone() ?? new OverlayItemSettings(),
             StringComparer.Ordinal);
+    clone.OverlayItemOrder = OverlayItemOrder is null
+        ? OverlayItemCatalog.Definitions.Select(d => d.Id).ToList()
+        : new List<string>(OverlayItemOrder);
     return clone;
   }
 
@@ -165,6 +180,7 @@ public sealed class AppSettings
 
     OverlayOpacity = Math.Clamp(OverlayOpacity, 0.0, 1.0);
     OverlayScalePercent = Math.Clamp(OverlayScalePercent, 25, 300);
+    OverlayBorderThickness = Math.Clamp(OverlayBorderThickness, 1, 8);
     HideOverlayFadeAwayMs = Math.Max(0, HideOverlayFadeAwayMs);
     HideOverlayReappearDelayMs = Math.Max(0, HideOverlayReappearDelayMs);
     UpdateIntervalMs = Math.Clamp(UpdateIntervalMs, 500, 5000);
@@ -173,6 +189,8 @@ public sealed class AppSettings
     Colors.Normalize();
 
     OverlayItems = OverlayItemCatalog.Normalize(OverlayItems);
+
+    OverlayItemOrder = OverlayItemCatalog.NormalizeOrder(OverlayItemOrder);
 
     (HotkeyModifiers, HotkeyVirtualKey) = ValidateHotkey(
         HotkeyModifiers, HotkeyVirtualKey,

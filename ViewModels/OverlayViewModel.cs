@@ -80,13 +80,13 @@ public sealed class OverlayViewModel : ObservableObject
   /// Rebuilds the enabled item list and applies each item's per-item font
   /// style. Used by both the overlay window and the Customize preview.
   /// </summary>
-  public void ApplyItems(IReadOnlyDictionary<string, OverlayItemSettings>? settings)
+  public void ApplyItems(IReadOnlyDictionary<string, OverlayItemSettings>? settings, IReadOnlyList<string>? order = null)
   {
     var normalized = OverlayItemCatalog.Normalize(settings);
     _items.Clear();
     _itemsById.Clear();
 
-    foreach (var definition in OverlayItemCatalog.Definitions)
+    foreach (var definition in OverlayItemCatalog.GetOrderedDefinitions(order))
     {
       if (!normalized[definition.Id].Enabled)
       {
@@ -450,7 +450,7 @@ public sealed class OverlayViewModel : ObservableObject
           break;
 
         case "ram":
-          item.SetBarRow(RamModelText, RamText, null, _valueBrush, RamValue);
+          item.SetBarRow(RamModelText, $"{RamValue:0}%", null, _valueBrush, RamValue);
           break;
 
         case "target":
@@ -480,9 +480,9 @@ public sealed class OverlayViewModel : ObservableObject
         case "gpu.vram":
           item.SetBarRow(
               GpuModelText,
-              FormatVram(snapshot.GpuVramUsedMb, snapshot.GpuVramTotalMb),
-              null,
-              _valueBrush,
+              $"{VramPercent(snapshot.GpuVramUsedMb, snapshot.GpuVramTotalMb):0}%",
+              FormatTemperature(snapshot.GpuVramTempC),
+              TemperatureBrush(snapshot.GpuVramTempC),
               VramPercent(snapshot.GpuVramUsedMb, snapshot.GpuVramTotalMb));
           break;
 
@@ -522,9 +522,9 @@ public sealed class OverlayViewModel : ObservableObject
         case "gpu2.vram":
           item.SetBarRow(
               gpu2 is null ? "--" : ShortenGpuModel(gpu2.Name),
-              FormatVram(gpu2?.VramUsedMb, gpu2?.VramTotalMb),
-              null,
-              _valueBrush,
+              $"{VramPercent(gpu2?.VramUsedMb, gpu2?.VramTotalMb):0}%",
+              FormatTemperature(gpu2?.VramTempC),
+              TemperatureBrush(gpu2?.VramTempC),
               VramPercent(gpu2?.VramUsedMb, gpu2?.VramTotalMb));
           break;
 

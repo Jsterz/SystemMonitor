@@ -37,6 +37,7 @@
           CornerRadius="12"
           Padding="14,12,14,10">
     <ItemsControl ItemsSource="{Binding Items}"
+                  Grid.IsSharedSizeScope="True"
                   ItemTemplate="{StaticResource OverlayItemPresenterTemplate}"
                   Focusable="False" />
   </Border>

@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using SystemMonitor.Interop;
 using SystemMonitor.Models;
 using SystemMonitor.ViewModels;
@@ -22,8 +23,19 @@ public partial class MainWindow : Window
   private bool _positioned;
   private bool _loading;
   private bool? _twoColumnLayout;
-  private bool? _compactSwatches;
+
   private bool _initialSizeApplied;
+
+  // Maximize correction: the proposed rect from WM_WINDOWPOSCHANGING is the
+  // best hint for which monitor a maximize is heading to, and a bounded
+  // post-maximize pass repairs any DPI-driven oversize.
+  private NativeMethods.RECT _pendingWindowPos;
+  private bool _hasPendingWindowPos;
+  private int _maximizeCorrectionAttempts;
+
+  // Overlay item drag-reorder state.
+  private Point _overlayItemDragStart;
+  private OverlayItemOption? _pendingOverlayItemDrag;
 
   private enum ShellPage
   {
@@ -63,6 +75,15 @@ public partial class MainWindow : Window
     _viewModel.SettingsChanged += OnSettingsChanged;
 
     SizeChanged += OnSizeChanged;
+    DpiChanged += (_, _) =>
+    {
+      if (WindowState == WindowState.Maximized)
+      {
+        Dispatcher.BeginInvoke(
+            new Action(() => CorrectMaximizedBounds(new WindowInteropHelper(this).Handle)),
+            DispatcherPriority.Loaded);
+      }
+    };
     Loaded += OnLoadedForInitialSizing;
     UpdateCardLayout();
   }
@@ -331,19 +352,68 @@ public partial class MainWindow : Window
     }
   }
 
-  private static IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+  private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
   {
-    if (msg == NativeMethods.WM_GETMINMAXINFO)
+    if (msg == NativeMethods.WM_WINDOWPOSCHANGING)
+    {
+      // Remember where the window is about to go: during a cross-monitor
+      // snap/move, WM_GETMINMAXINFO can arrive while the window still
+      // reports its old monitor.
+      var position = Marshal.PtrToStructure<NativeMethods.WINDOWPOS>(lParam);
+      if (position.cx > 0 && position.cy > 0)
+      {
+        _pendingWindowPos = new NativeMethods.RECT
+        {
+          Left = position.x,
+          Top = position.y,
+          Right = position.x + position.cx,
+          Bottom = position.y + position.cy
+        };
+        _hasPendingWindowPos = true;
+      }
+    }
+    else if (msg == NativeMethods.WM_WINDOWPOSCHANGED)
+    {
+      // The move is done: never let a stale proposal guide a later maximize.
+      _hasPendingWindowPos = false;
+    }
+    else if (msg == NativeMethods.WM_GETMINMAXINFO)
     {
       ApplyMaximizedBounds(hwnd, lParam);
+    }
+    else if (msg == NativeMethods.WM_SIZE && wParam.ToInt32() == NativeMethods.SIZE_MAXIMIZED)
+    {
+      // Let the maximize settle, then repair it if the window still does not
+      // sit exactly on one monitor (mixed-DPI layouts can oversize it).
+      Dispatcher.BeginInvoke(
+          new Action(() => CorrectMaximizedBounds(hwnd)),
+          DispatcherPriority.Loaded);
     }
 
     return IntPtr.Zero;
   }
 
-  private static void ApplyMaximizedBounds(IntPtr hwnd, IntPtr lParam)
+  /// <summary>
+  /// Constrains maximize to the single monitor the window is heading to.
+  /// The message is left unhandled on purpose: WPF's own WM_GETMINMAXINFO
+  /// handling also applies the window's MinWidth/MinHeight track size, and
+  /// the post-maximize correction repairs any DPI oversize afterwards.
+  /// </summary>
+  private void ApplyMaximizedBounds(IntPtr hwnd, IntPtr lParam)
   {
-    var monitor = NativeMethods.MonitorFromWindow(hwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
+    var monitor = IntPtr.Zero;
+
+    if (_hasPendingWindowPos)
+    {
+      var proposed = _pendingWindowPos;
+      _hasPendingWindowPos = false;
+      monitor = NativeMethods.MonitorFromRect(ref proposed, NativeMethods.MONITOR_DEFAULTTONEAREST);
+    }
+
+    if (monitor == IntPtr.Zero)
+    {
+      monitor = NativeMethods.MonitorFromWindow(hwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
+    }
 
     if (monitor == IntPtr.Zero)
     {
@@ -360,12 +430,77 @@ public partial class MainWindow : Window
       return;
     }
 
+    var (x, y, width, height) = MaximizedBounds.Compute(info.rcMonitor, info.rcWork);
     var mmi = Marshal.PtrToStructure<NativeMethods.MINMAXINFO>(lParam);
-    mmi.ptMaxPosition.X = info.rcWork.Left - info.rcMonitor.Left;
-    mmi.ptMaxPosition.Y = info.rcWork.Top - info.rcMonitor.Top;
-    mmi.ptMaxSize.X = info.rcWork.Right - info.rcWork.Left;
-    mmi.ptMaxSize.Y = info.rcWork.Bottom - info.rcWork.Top;
+    mmi.ptMaxPosition.X = x;
+    mmi.ptMaxPosition.Y = y;
+    mmi.ptMaxSize.X = width;
+    mmi.ptMaxSize.Y = height;
     Marshal.StructureToPtr(mmi, lParam, true);
+  }
+
+  /// <summary>
+  /// If a maximized window's client area does not exactly cover its monitor's
+  /// work area, moves/resizes the outer window so it does. Bounded to two
+  /// attempts so a window manager that keeps fighting cannot loop.
+  /// </summary>
+  private void CorrectMaximizedBounds(IntPtr hwnd)
+  {
+    if (WindowState != WindowState.Maximized || _maximizeCorrectionAttempts >= 2)
+    {
+      return;
+    }
+
+    if (hwnd == IntPtr.Zero ||
+        !NativeMethods.GetWindowRect(hwnd, out var window) ||
+        !NativeMethods.GetClientRect(hwnd, out var client))
+    {
+      return;
+    }
+
+    var origin = new NativeMethods.POINT { X = 0, Y = 0 };
+    if (!NativeMethods.ClientToScreen(hwnd, ref origin))
+    {
+      return;
+    }
+
+    var monitor = NativeMethods.MonitorFromPoint(origin, NativeMethods.MONITOR_DEFAULTTONEAREST);
+    if (monitor == IntPtr.Zero)
+    {
+      return;
+    }
+
+    var info = new NativeMethods.MONITORINFO
+    {
+      cbSize = Marshal.SizeOf<NativeMethods.MONITORINFO>()
+    };
+
+    if (!NativeMethods.GetMonitorInfo(monitor, ref info))
+    {
+      return;
+    }
+
+    var (x, y, width, height) = MaximizedBounds.Correct(window, client, origin, info.rcWork);
+
+    if (x == window.Left && y == window.Top &&
+        width == window.Right - window.Left &&
+        height == window.Bottom - window.Top)
+    {
+      _maximizeCorrectionAttempts = 0;
+      return;
+    }
+
+    _maximizeCorrectionAttempts++;
+    NativeMethods.SetWindowPos(
+        hwnd,
+        IntPtr.Zero,
+        x,
+        y,
+        width,
+        height,
+        NativeMethods.SWP_NOACTIVATE
+        | NativeMethods.SWP_NOOWNERZORDER
+        | NativeMethods.SWP_NOZORDER);
   }
 
   private void FitToWorkArea()
@@ -415,7 +550,6 @@ public partial class MainWindow : Window
     // The preview and editing panels live side by side in a single scaled row
     // that is anchored to the left edge, above the colour selection.
     Grid.SetRow(CustomizeSwatches, 1);
-    Grid.SetRow(CustomizeGroups, 2);
 
     // Small card: 6 compact columns lay the 12 colour chips out in 2 rows
     // with wrapped (never truncated) labels. Larger card: 4 roomy columns.
@@ -427,15 +561,7 @@ public partial class MainWindow : Window
       available = Math.Max(320, ActualWidth - 252);
     }
 
-    var compact = available < 700;
-    if (compact == _compactSwatches)
-    {
-      return;
-    }
-
-    _compactSwatches = compact;
-    CustomizeGroupsCompact.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
-    CustomizeGroupsWide.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+    // Color chips removed; nothing to toggle.
   }
 
   private void Nav_Checked(object sender, RoutedEventArgs e)
@@ -649,6 +775,11 @@ public partial class MainWindow : Window
       return;
     }
 
+    if (WindowState != WindowState.Maximized)
+    {
+      _maximizeCorrectionAttempts = 0;
+    }
+
     UpdateCardLayout();
   }
 
@@ -761,6 +892,138 @@ public partial class MainWindow : Window
   private void ResetSelectedItemStyle_Click(object sender, RoutedEventArgs e) =>
       _viewModel.ResetSelectedItemStyle();
 
+  private void ResetSelectedItemBar_Click(object sender, RoutedEventArgs e) =>
+      _viewModel.ResetSelectedItemBar();
+
+  private void OverlayItemsList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+  {
+    _overlayItemDragStart = e.GetPosition(OverlayItemsList);
+    _pendingOverlayItemDrag = null;
+
+    // The checkbox toggles visibility; pressing it must never start a drag.
+    if (FindAncestor<CheckBox>(e.OriginalSource as DependencyObject) is not null)
+    {
+      return;
+    }
+
+    if (FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject) is { } container &&
+        container.DataContext is OverlayItemOption option)
+    {
+      _pendingOverlayItemDrag = option;
+    }
+  }
+
+  private void OverlayItemsList_PreviewMouseMove(object sender, MouseEventArgs e)
+  {
+    if (e.LeftButton != MouseButtonState.Pressed || _pendingOverlayItemDrag is null)
+    {
+      return;
+    }
+
+    var position = e.GetPosition(OverlayItemsList);
+    if (Math.Abs(position.X - _overlayItemDragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
+        Math.Abs(position.Y - _overlayItemDragStart.Y) < SystemParameters.MinimumVerticalDragDistance)
+    {
+      return;
+    }
+
+    var item = _pendingOverlayItemDrag;
+    _pendingOverlayItemDrag = null;
+    var orderBeforeDrag = _viewModel.OverlayItems.Select(option => option.Id).ToList();
+
+    // Reordering happens live during DragOver for immediate feedback; the
+    // result is only kept (and applied/saved) when the drop succeeds.
+    var effect = DragDrop.DoDragDrop(
+        OverlayItemsList,
+        new DataObject(typeof(OverlayItemOption), item),
+        DragDropEffects.Move);
+
+    if (effect == DragDropEffects.Move)
+    {
+      _viewModel.CommitOverlayItemOrder();
+    }
+    else
+    {
+      _viewModel.RestoreOverlayItemOrder(orderBeforeDrag);
+    }
+  }
+
+  private void OverlayItemsList_DragOver(object sender, DragEventArgs e)
+  {
+    if (!e.Data.GetDataPresent(typeof(OverlayItemOption)) ||
+        e.Data.GetData(typeof(OverlayItemOption)) is not OverlayItemOption source)
+    {
+      e.Effects = DragDropEffects.None;
+      e.Handled = true;
+      return;
+    }
+
+    e.Effects = DragDropEffects.Move;
+
+    var from = _viewModel.OverlayItems.IndexOf(source);
+    var insertion = GetOverlayItemInsertionIndex(e.GetPosition(OverlayItemsList));
+
+    if (from >= 0 && insertion >= 0)
+    {
+      var to = insertion > from ? insertion - 1 : insertion;
+
+      if (to != from && to >= 0 && to < _viewModel.OverlayItems.Count)
+      {
+        _viewModel.PreviewMoveOverlayItem(from, to);
+      }
+    }
+
+    e.Handled = true;
+  }
+
+  private void OverlayItemsList_Drop(object sender, DragEventArgs e)
+  {
+    e.Effects = e.Data.GetDataPresent(typeof(OverlayItemOption))
+        ? DragDropEffects.Move
+        : DragDropEffects.None;
+    e.Handled = true;
+  }
+
+  /// <summary>Index to insert at for a drag position (0..count).</summary>
+  private int GetOverlayItemInsertionIndex(Point position)
+  {
+    for (var index = 0; index < _viewModel.OverlayItems.Count; index++)
+    {
+      if (OverlayItemsList.ItemContainerGenerator.ContainerFromIndex(index) is not ListBoxItem container)
+      {
+        continue;
+      }
+
+      var top = container.TranslatePoint(new Point(0, 0), OverlayItemsList).Y;
+
+      if (position.Y < top + container.ActualHeight)
+      {
+        return position.Y < top + (container.ActualHeight / 2) ? index : index + 1;
+      }
+    }
+
+    return _viewModel.OverlayItems.Count;
+  }
+
+  private static T? FindAncestor<T>(DependencyObject? source) where T : DependencyObject
+  {
+    var current = source;
+
+    while (current is not null)
+    {
+      if (current is T match)
+      {
+        return match;
+      }
+
+      current = current is Visual
+          ? VisualTreeHelper.GetParent(current)
+          : LogicalTreeHelper.GetParent(current);
+    }
+
+    return null;
+  }
+
   private void PreviewOverlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
   {
     // Clicking a colour region in the live mockup selects that colour for
@@ -778,7 +1041,11 @@ public partial class MainWindow : Window
       {
         _viewModel.SelectColor(target);
         e.Handled = true;
-        return;
+      }
+
+      if (current is FrameworkElement { DataContext: OverlayItemViewModel item })
+      {
+        _viewModel.SelectedOverlayItem = _viewModel.OverlayItems.FirstOrDefault(option => option.Id == item.Id);
       }
     }
   }

@@ -22,6 +22,7 @@ public sealed class SettingsViewModel : ObservableObject
   private int _updateIntervalMs = 1000;
   private double _opacityPercent = 100;
   private int _scalePercent = 100;
+  private int _borderThickness = 1;
   private bool _showOverlayOnStart = true;
   private bool _hideOverlayOnHover = true;
   private int _hideOverlayFadeAwayMs;
@@ -151,6 +152,13 @@ public sealed class SettingsViewModel : ObservableObject
     };
     ColorOptions = colorOptions;
 
+    ChipColorOptions = colorOptions
+        .Where(option => option.Target is OverlayColorTarget.Background
+            or OverlayColorTarget.Border
+            or OverlayColorTarget.Warm
+            or OverlayColorTarget.Hot)
+        .ToList();
+
     Swatches = new List<ColorSwatch>
     {
       new("#FFFFFF"),
@@ -181,6 +189,22 @@ public sealed class SettingsViewModel : ObservableObject
       option.Changed += OnOverlayItemChanged;
       OverlayItems.Add(option);
     }
+
+    foreach (var target in new[]
+    {
+      OverlayColorTarget.Background,
+      OverlayColorTarget.Border,
+      OverlayColorTarget.Warm,
+      OverlayColorTarget.Hot
+    })
+    {
+      var option = OverlayItemOption.CreateColorTarget(target);
+      option.Changed += OnOverlayItemChanged;
+      OverlayItems.Add(option);
+    }
+
+    // Background, border, warm and hot are edited by clicking the mockup
+    // (see PreviewOverlay_MouseLeftButtonDown); no separate chip list.
 
     _selectedOverlayItem = OverlayItems.FirstOrDefault(o => o.Enabled) ?? OverlayItems.FirstOrDefault();
     if (_selectedOverlayItem is not null)
@@ -222,7 +246,110 @@ public sealed class SettingsViewModel : ObservableObject
       {
         value.IsSelected = true;
       }
+
+      if (value is { IsColorTarget: true, ColorTarget: { } target })
+      {
+        SelectedColorOption = ColorOptions.FirstOrDefault(o => o.Target == target);
+      }
+
+      OnPropertyChanged(nameof(SelectedItemHasText));
+      OnPropertyChanged(nameof(SelectedItemIsBar));
+      OnPropertyChanged(nameof(SelectedItemIsColor));
+      OnPropertyChanged(nameof(SelectedItemBarThickness));
+      OnPropertyChanged(nameof(SelectedItemBarThicknessText));
     }
+  }
+
+  /// <summary>True when the selected item renders text, so the text-style editor applies.</summary>
+  public bool SelectedItemHasText => SelectedOverlayItem is { IsBar: false, IsColorTarget: false };
+
+  public bool SelectedItemIsColor => SelectedOverlayItem is { IsColorTarget: true };
+
+  /// <summary>True when the selected item renders a progress bar.</summary>
+  public bool SelectedItemIsBar => SelectedOverlayItem is { IsBar: true };
+
+  public int SelectedItemBarThickness
+  {
+    get => SelectedOverlayItem?.BarThickness ?? OverlayItemCatalog.MinBarThickness;
+    set
+    {
+      if (SelectedOverlayItem is null || SelectedOverlayItem.BarThickness == value)
+      {
+        return;
+      }
+
+      SelectedOverlayItem.BarThickness = value;
+      OnPropertyChanged(nameof(SelectedItemBarThickness));
+      OnPropertyChanged(nameof(SelectedItemBarThicknessText));
+    }
+  }
+
+  public string SelectedItemBarThicknessText => $"{SelectedItemBarThickness} px";
+
+  public void ResetSelectedItemBar()
+  {
+    if (SelectedOverlayItem is null)
+    {
+      return;
+    }
+
+    SelectedOverlayItem.BarThickness = SelectedOverlayItem.Definition.DefaultBarThickness;
+    OnPropertyChanged(nameof(SelectedItemBarThickness));
+    OnPropertyChanged(nameof(SelectedItemBarThicknessText));
+  }
+
+  /// <summary>
+  /// Moves an overlay item in the display order. The order drives the preview,
+  /// the live overlay and the saved settings.
+  /// </summary>
+  public void MoveOverlayItem(int from, int to)
+  {
+    if (from < 0 || from >= OverlayItems.Count || to < 0 || to >= OverlayItems.Count)
+    {
+      return;
+    }
+
+    if (OverlayItems[from].IsColorTarget || OverlayItems[to].IsColorTarget)
+    {
+      return;
+    }
+
+    if (from == to)
+    {
+      return;
+    }
+
+    OverlayItems.Move(from, to);
+    SyncPreview();
+    RaiseSettingsChanged(SettingsChangeArea.Appearance);
+  }
+
+  /// <summary>
+  /// Reorders during a drag for immediate feedback without applying or saving;
+  /// <see cref="CommitOverlayItemOrder"/> applies the result on drop.
+  /// </summary>
+  public void PreviewMoveOverlayItem(int from, int to)
+  {
+    if (from == to ||
+        from < 0 || from >= OverlayItems.Count ||
+        to < 0 || to >= OverlayItems.Count)
+    {
+      return;
+    }
+
+    OverlayItems.Move(from, to);
+    SyncPreview();
+  }
+
+  /// <summary>Applies and saves the order reached by a finished drag.</summary>
+  public void CommitOverlayItemOrder() =>
+      RaiseSettingsChanged(SettingsChangeArea.Appearance);
+
+  /// <summary>Puts the order back after a cancelled drag, without applying.</summary>
+  public void RestoreOverlayItemOrder(IReadOnlyList<string> order)
+  {
+    ApplyOverlayItemOrder(order);
+    SyncPreview();
   }
 
   public string AppName => "System Monitor";
@@ -270,15 +397,17 @@ public sealed class SettingsViewModel : ObservableObject
     _preview.ApplyColors(_colors);
     var styles = new Dictionary<string, OverlayItemSettings>(StringComparer.Ordinal);
 
-    foreach (var option in OverlayItems)
+    foreach (var option in OverlayItems.Where(o => !o.IsColorTarget))
     {
       styles[option.Id] = option.ToSettings();
     }
 
-    _preview.ApplyItems(styles);
+    _preview.ApplyItems(styles, OverlayItems.Where(o => !o.IsColorTarget).Select(option => option.Id).ToList());
   }
 
-  private void LoadOverlayItems(IReadOnlyDictionary<string, OverlayItemSettings>? items)
+  private void LoadOverlayItems(
+      IReadOnlyDictionary<string, OverlayItemSettings>? items,
+      IReadOnlyList<string>? order)
   {
     _loadingOverlayItems = true;
 
@@ -286,10 +415,15 @@ public sealed class SettingsViewModel : ObservableObject
     {
       var normalized = OverlayItemCatalog.Normalize(items);
 
-      foreach (var option in OverlayItems)
+      foreach (var option in OverlayItems.Where(o => !o.IsColorTarget))
       {
-        option.Load(normalized[option.Id]);
+        if (normalized.TryGetValue(option.Id, out var settings))
+        {
+          option.Load(settings);
+        }
       }
+
+      ApplyOverlayItemOrder(order);
 
       var selected = OverlayItems.FirstOrDefault(o => o.Enabled) ?? OverlayItems.FirstOrDefault();
       SelectedOverlayItem = selected;
@@ -302,17 +436,41 @@ public sealed class SettingsViewModel : ObservableObject
     SyncPreview();
   }
 
+  /// <summary>Rearranges the collection in place to match the saved order.</summary>
+  private void ApplyOverlayItemOrder(IReadOnlyList<string>? order)
+  {
+    var byId = OverlayItems.ToDictionary(option => option.Id, StringComparer.Ordinal);
+    var position = 0;
+
+    foreach (var id in OverlayItemCatalog.NormalizeOrder(order))
+    {
+      if (!byId.TryGetValue(id, out var option))
+      {
+        continue;
+      }
+
+      var current = OverlayItems.IndexOf(option);
+      if (current != position)
+      {
+        OverlayItems.Move(current, position);
+      }
+
+      position++;
+    }
+  }
+
   private void ResetOverlayItems()
   {
     _loadingOverlayItems = true;
 
     try
     {
-      foreach (var option in OverlayItems)
+      foreach (var option in OverlayItems.Where(o => !o.IsColorTarget))
       {
         option.Load(OverlayItemCatalog.CreateDefault(option.Definition));
       }
 
+      ApplyOverlayItemOrder(OverlayItemCatalog.Definitions.Select(d => d.Id).ToList());
       SelectedOverlayItem = OverlayItems.FirstOrDefault(o => o.Enabled) ?? OverlayItems.FirstOrDefault();
     }
     finally
@@ -339,6 +497,13 @@ public sealed class SettingsViewModel : ObservableObject
   public ObservableCollection<CornerOption> Corners { get; }
 
   public IReadOnlyList<OverlayColorOption> ColorOptions { get; }
+
+  /// <summary>
+  /// Colour targets that are not reachable by clicking the mockup, so they
+  /// keep a chip in the Customize card. The rest (FPS accent, graph, bars,
+  /// labels, values, ...) are edited by clicking the mockup itself.
+  /// </summary>
+  public IReadOnlyList<OverlayColorOption> ChipColorOptions { get; }
 
   public IReadOnlyList<ColorSwatch> Swatches { get; }
 
@@ -597,6 +762,21 @@ public sealed class SettingsViewModel : ObservableObject
       }
     }
   }
+
+  public int BorderThickness
+  {
+    get => _borderThickness;
+    set
+    {
+      if (SetProperty(ref _borderThickness, Math.Clamp(value, 1, 8)))
+      {
+        OnPropertyChanged(nameof(BorderThicknessText));
+        RaiseSettingsChanged(SettingsChangeArea.Appearance);
+      }
+    }
+  }
+
+  public string BorderThicknessText => $"{BorderThickness} px";
 
   public string ScaleText => $"{ScalePercent:0}%";
 
@@ -1124,6 +1304,7 @@ public sealed class SettingsViewModel : ObservableObject
       }
       OpacityPercent = Math.Clamp(settings.OverlayOpacity * 100.0, 0, 100);
       ScalePercent = Math.Clamp(settings.OverlayScalePercent, 25, 300);
+      BorderThickness = Math.Clamp(settings.OverlayBorderThickness, 1, 8);
       ShowOverlayOnStart = settings.ShowOverlayOnStart;
       HideOverlayOnHover = settings.HideOverlayOnHover;
       HideOverlayFadeAwayMs = settings.HideOverlayFadeAwayMs;
@@ -1136,7 +1317,7 @@ public sealed class SettingsViewModel : ObservableObject
       SetMonitorHotkey(settings.MonitorHotkeyModifiers, settings.MonitorHotkeyVirtualKey);
       SetPositionHotkey(settings.PositionHotkeyModifiers, settings.PositionHotkeyVirtualKey);
       LoadColors(settings.Colors);
-      LoadOverlayItems(settings.OverlayItems);
+      LoadOverlayItems(settings.OverlayItems, settings.OverlayItemOrder);
       ErrorMessage = null;
     }
   }
@@ -1150,6 +1331,7 @@ public sealed class SettingsViewModel : ObservableObject
     OverlayCustomPositionSet = _customPositionSet,
     OverlayOpacity = Math.Clamp(OpacityPercent / 100.0, 0.0, 1.0),
     OverlayScalePercent = ScalePercent,
+    OverlayBorderThickness = BorderThickness,
     ShowOverlayOnStart = ShowOverlayOnStart,
     HideOverlayOnHover = HideOverlayOnHover,
     HideOverlayFadeAwayMs = HideOverlayFadeAwayMs,
@@ -1165,10 +1347,11 @@ public sealed class SettingsViewModel : ObservableObject
     PositionHotkeyModifiers = PositionHotkeyModifiers,
     PositionHotkeyVirtualKey = PositionHotkeyVirtualKey,
     Colors = _colors.Clone(),
-    OverlayItems = OverlayItems.ToDictionary(
+    OverlayItems = OverlayItems.Where(option => !option.IsColorTarget).ToDictionary(
         option => option.Id,
         option => option.ToSettings(),
-        StringComparer.Ordinal)
+        StringComparer.Ordinal),
+    OverlayItemOrder = OverlayItems.Select(option => option.Id).ToList()
   };
 
   private void LoadColors(OverlayColors? colors)

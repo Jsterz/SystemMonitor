@@ -14,6 +14,8 @@ public sealed class OverlayItemViewModel : ObservableObject
   private string _fontFamilyName = OverlayItemCatalog.DefaultUiFont;
   private FontFamily _fontFamily = new(OverlayItemCatalog.DefaultUiFont);
   private double _fontSize = 11;
+  private double _barThickness = 6;
+  private CornerRadius _barCornerRadius = new(3);
   private double _smallFontSize = 8;
   private double _heroLabelFontSize = 11;
   private double _heroSecondaryValueFontSize = 14;
@@ -94,20 +96,20 @@ public sealed class OverlayItemViewModel : ObservableObject
 
   public string LabelColorTarget => nameof(OverlayColorTarget.Heading);
 
-  public Thickness ItemMargin => Presentation switch
-  {
-    OverlayItemPresentation.FpsHero => new Thickness(0, 0, 0, 12),
-    OverlayItemPresentation.BarRow => new Thickness(0, 0, 0, 7),
-    OverlayItemPresentation.TextRow => new Thickness(0, 0, 0, 6),
-    OverlayItemPresentation.TargetRow => new Thickness(0, 7, 0, 0),
-    _ => new Thickness(0)
-  };
+  /// <summary>Vertical gap below every row; identical for all presentations so rows line up.</summary>
+  public const double RowSpacing = 6;
+
+  public Thickness ItemMargin => new(0, 0, 0, RowSpacing);
 
   public string FontFamilyName => _fontFamilyName;
 
   public FontFamily FontFamily => _fontFamily;
 
   public double FontSize => _fontSize;
+
+  public double BarThickness => _barThickness;
+
+  public CornerRadius BarCornerRadius => _barCornerRadius;
 
   public double SmallFontSize => _smallFontSize;
 
@@ -224,6 +226,8 @@ public sealed class OverlayItemViewModel : ObservableObject
     _fontFamilyName = OverlayItemCatalog.NormalizeFontFamily(normalized.FontFamily, Definition);
     _fontFamily = new FontFamily(_fontFamilyName);
     _fontSize = OverlayItemCatalog.NormalizeFontSize(normalized.FontSize, Definition);
+    _barThickness = OverlayItemCatalog.NormalizeBarThickness(normalized.BarThickness, Definition);
+    _barCornerRadius = new CornerRadius(_barThickness / 2);
     _smallFontSize = Math.Max(6, Math.Round(_fontSize * 0.72));
     _heroLabelFontSize = Math.Max(8, Math.Round(_fontSize * 0.26));
     _heroSecondaryValueFontSize = Math.Max(9, Math.Round(_fontSize * 0.33));
@@ -240,6 +244,8 @@ public sealed class OverlayItemViewModel : ObservableObject
     OnPropertyChanged(nameof(FontFamilyName));
     OnPropertyChanged(nameof(FontFamily));
     OnPropertyChanged(nameof(FontSize));
+    OnPropertyChanged(nameof(BarThickness));
+    OnPropertyChanged(nameof(BarCornerRadius));
     OnPropertyChanged(nameof(SmallFontSize));
     OnPropertyChanged(nameof(HeroLabelFontSize));
     OnPropertyChanged(nameof(HeroSecondaryValueFontSize));

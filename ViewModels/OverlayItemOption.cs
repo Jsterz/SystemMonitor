@@ -14,7 +14,10 @@ public sealed class OverlayItemOption : ObservableObject
   private bool _bold;
   private bool _italic;
   private bool _underline;
+  private int _barThickness;
   private bool _isSelected;
+  private bool _isColorTarget;
+  private OverlayColorTarget? _colorTarget;
   private bool _suppressChanged;
 
   public OverlayItemOption(OverlayItemDefinition definition)
@@ -27,9 +30,29 @@ public sealed class OverlayItemOption : ObservableObject
     _bold = defaults.Bold;
     _italic = defaults.Italic;
     _underline = defaults.Underline;
+    _barThickness = defaults.BarThickness;
   }
 
   public OverlayItemDefinition Definition { get; }
+
+  public bool IsColorTarget => _isColorTarget;
+
+  public OverlayColorTarget? ColorTarget => _colorTarget;
+
+  public static OverlayItemOption CreateColorTarget(OverlayColorTarget target)
+  {
+    var option = new OverlayItemOption(new OverlayItemDefinition(
+        $"color.{target}",
+        target.ToString(),
+        "Colors",
+        OverlayItemPresentation.TextRow,
+        true,
+        OverlayItemCatalog.DefaultUiFont,
+        11));
+    option._isColorTarget = true;
+    option._colorTarget = target;
+    return option;
+  }
 
   public string Id => Definition.Id;
 
@@ -111,6 +134,22 @@ public sealed class OverlayItemOption : ObservableObject
     }
   }
 
+  /// <summary>True when this item draws a progress bar, so the editor shows the bar controls.</summary>
+  public bool IsBar => Definition.Presentation == OverlayItemPresentation.BarRow;
+
+  public int BarThickness
+  {
+    get => _barThickness;
+    set
+    {
+      var normalized = OverlayItemCatalog.NormalizeBarThickness(value, Definition);
+      if (SetProperty(ref _barThickness, normalized))
+      {
+        RaiseChanged();
+      }
+    }
+  }
+
   public bool IsSelected
   {
     get => _isSelected;
@@ -126,7 +165,8 @@ public sealed class OverlayItemOption : ObservableObject
     FontSize = FontSize,
     Bold = Bold,
     Italic = Italic,
-    Underline = Underline
+    Underline = Underline,
+    BarThickness = BarThickness
   };
 
   public void Load(OverlayItemSettings settings)
@@ -141,6 +181,7 @@ public sealed class OverlayItemOption : ObservableObject
       Bold = normalized.Bold;
       Italic = normalized.Italic;
       Underline = normalized.Underline;
+      BarThickness = normalized.BarThickness;
     }
     finally
     {
@@ -159,6 +200,7 @@ public sealed class OverlayItemOption : ObservableObject
       Bold = defaults.Bold;
       Italic = defaults.Italic;
       Underline = defaults.Underline;
+      BarThickness = defaults.BarThickness;
     }
     finally
     {

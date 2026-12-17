@@ -71,17 +71,25 @@
 
     <!-- One selectable overlay item in the Customize add/remove list -->
     <DataTemplate x:Key="OverlayItemListTemplate">
-      <Grid ToolTip="{Binding Group}">
+      <Grid ToolTip="{Binding Group}" Background="Transparent">
         <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
           <ColumnDefinition Width="Auto" />
           <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
-        <CheckBox Grid.Column="0"
+        <TextBlock Grid.Column="0"
+                   Text="⋮⋮"
+                   FontSize="12"
+                   Foreground="{StaticResource TextMutedBrush}"
+                   VerticalAlignment="Center"
+                   Margin="0,0,8,0"
+                   Cursor="SizeAll" />
+        <CheckBox Grid.Column="1"
                   IsChecked="{Binding Enabled, Mode=TwoWay}"
                   VerticalAlignment="Center"
                   Margin="0,0,8,0"
                   ToolTip="Show this item in the overlay" />
-        <TextBlock Grid.Column="1"
+        <TextBlock Grid.Column="2"
                    Text="{Binding Label}"
                    FontSize="12"
                    TextWrapping="Wrap"
@@ -563,9 +571,50 @@
       <Grid x:Name="CustomizePage" Visibility="Collapsed" Opacity="0">
         <ScrollViewer VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
-          <Border x:Name="ColorsCard"
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="260" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <!-- Overlay items: its own card so the checklist has room to
+               breathe and can be reordered by dragging. -->
+            <Border x:Name="OverlayItemsCard"
+                    Grid.Column="0"
                   Style="{StaticResource Card}"
                   Margin="0,0,0,8"
+                  Padding="16">
+            <StackPanel>
+              <TextBlock Text="Overlay items" Style="{StaticResource SectionTitle}" />
+              <TextBlock Text="Check items to show them. Drag an item to change where it appears in the overlay."
+                         Style="{StaticResource MutedText}"
+                         FontSize="10"
+                         Margin="0,0,0,8" />
+              <ListBox x:Name="OverlayItemsList"
+                       ItemsSource="{Binding OverlayItems}"
+                       SelectedItem="{Binding SelectedOverlayItem, Mode=TwoWay}"
+                       MinHeight="200"
+                       VerticalAlignment="Stretch"
+                       AllowDrop="True"
+                       ScrollViewer.VerticalScrollBarVisibility="Auto"
+                       ItemTemplate="{StaticResource OverlayItemListTemplate}"
+                       PreviewMouseLeftButtonDown="OverlayItemsList_PreviewMouseLeftButtonDown"
+                       PreviewMouseMove="OverlayItemsList_PreviewMouseMove"
+                       DragOver="OverlayItemsList_DragOver"
+                       Drop="OverlayItemsList_Drop">
+                <ListBox.ItemContainerStyle>
+                  <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="Padding" Value="6,4" />
+                  </Style>
+                </ListBox.ItemContainerStyle>
+              </ListBox>
+            </StackPanel>
+          </Border>
+
+          <Border x:Name="ColorsCard"
+                  Grid.Column="1"
+                  Style="{StaticResource Card}"
+                  Margin="8,0,0,8"
                   Padding="16">
             <StackPanel>
               <TextBlock Text="Customize" Style="{StaticResource SectionTitle}" />
@@ -615,7 +664,8 @@
                             PreviewMouseLeftButtonDown="PreviewOverlay_MouseLeftButtonDown">
                       <ItemsControl ItemsSource="{Binding PreviewItems}"
                                     ItemTemplate="{StaticResource OverlayItemPresenterTemplate}"
-                                    Focusable="False" />
+                                    Grid.IsSharedSizeScope="True"
+Focusable="False" />
                     </Border>
 
                     <Border x:Name="CustomizeEditing"
@@ -630,39 +680,18 @@
                             HorizontalAlignment="Left"
                             VerticalAlignment="Top">
                       <StackPanel>
-                        <!-- Add/remove overlay items -->
-                        <TextBlock Text="Overlay items"
+                        <TextBlock Text="{Binding SelectedOverlayItem.Label}"
                                    Style="{StaticResource SubsectionTitle}"
-                                   Margin="0,0,0,4" />
-                        <TextBlock Text="Check items to show them. Select one to edit its text style."
-                                   Style="{StaticResource MutedText}"
-                                   FontSize="10"
                                    Margin="0,0,0,8" />
-                        <ListBox x:Name="OverlayItemsList"
-                                 ItemsSource="{Binding OverlayItems}"
-                                 SelectedItem="{Binding SelectedOverlayItem, Mode=TwoWay}"
-                                 Height="150"
-                                 ItemTemplate="{StaticResource OverlayItemListTemplate}">
-                          <ListBox.ItemContainerStyle>
-                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-                              <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                              <Setter Property="Padding" Value="6,4" />
-                            </Style>
-                          </ListBox.ItemContainerStyle>
-                        </ListBox>
-
-                        <Border Height="1"
-                                Background="{StaticResource BorderBrush}"
-                                Margin="0,10,0,10" />
-
-                        <!-- Per-item font style -->
+                        <!-- Per-item font style: only for items that draw text -->
+                        <StackPanel Visibility="{Binding SelectedItemHasText, Converter={StaticResource BoolToVis}}">
                         <Grid Margin="0,0,0,8">
                           <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                           </Grid.ColumnDefinitions>
                           <TextBlock Grid.Column="0"
-                                     Text="Text style"
+                                     Text="{Binding SelectedOverlayItem.Label}"
                                      Style="{StaticResource SubsectionTitle}"
                                      Margin="0" />
                           <TextBlock Grid.Column="1"
@@ -736,12 +765,56 @@
                                 Click="ResetSelectedItemStyle_Click"
                                 HorizontalAlignment="Stretch"
                                 Margin="0,2,0,0" />
+                        </StackPanel>
 
-                        <Border Height="1"
-                                Background="{StaticResource BorderBrush}"
-                                Margin="0,10,0,10" />
+                        <!-- Bar thickness: only for items that draw a bar -->
+                        <StackPanel Visibility="{Binding SelectedItemIsBar, Converter={StaticResource BoolToVis}}">
+                          <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="*" />
+                              <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Text="Bar"
+                                       Style="{StaticResource SubsectionTitle}"
+                                       Margin="0" />
 
-                        <!-- Selected colour editing -->
+                          </Grid>
+
+                          <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="44" />
+                              <ColumnDefinition Width="*" />
+                              <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Size"
+                                       Style="{StaticResource FieldLabel}" />
+                            <Slider Grid.Column="1"
+                                    Minimum="2"
+                                    Maximum="16"
+                                    TickFrequency="1"
+                                    IsSnapToTickEnabled="True"
+                                    Value="{Binding SelectedItemBarThickness, Mode=TwoWay}"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,8,0"
+                                    ToolTip="How thick the bar is, in pixels (2–16)" />
+                            <TextBlock Grid.Column="2"
+                                       Text="{Binding SelectedItemBarThicknessText}"
+                                       Style="{StaticResource ValueText}"
+                                       MinWidth="34" />
+                          </Grid>
+
+                          <Button Content="Reset this bar"
+                                  Style="{StaticResource SettingsButton}"
+                                  Click="ResetSelectedItemBar_Click"
+                                  HorizontalAlignment="Stretch"
+                                  Margin="0,2,0,0" />
+                        </StackPanel>
+
+
+
+                        <!-- Selected colour editing: only for color targets -->
+                        <StackPanel Visibility="{Binding SelectedItemIsColor, Converter={StaticResource BoolToVis}}">
                         <Grid Margin="0,0,0,8">
                           <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -808,6 +881,7 @@
                                 Click="ResetSelectedColor_Click"
                                 HorizontalAlignment="Stretch"
                                 Margin="0,2,0,0" />
+                        </StackPanel>
                       </StackPanel>
                     </Border>
                   </Grid>
@@ -841,36 +915,12 @@
                 <!-- Responsive colour chips: 6 columns (2 rows) on a small
                      card so every label stays readable; 4 roomy columns on
                      larger cards. Columns are set from code-behind. -->
-                <Grid x:Name="CustomizeGroups"
-                      Grid.Row="2"
-                      Grid.Column="0"
-                      Grid.ColumnSpan="2"
-                      Margin="0,4,0,0">
-                  <ItemsControl x:Name="CustomizeGroupsCompact"
-                                Visibility="Visible"
-                                ItemsSource="{Binding ColorOptions}"
-                                ItemTemplate="{StaticResource ColorChipTemplate}">
-                    <ItemsControl.ItemsPanel>
-                      <ItemsPanelTemplate>
-                        <UniformGrid Columns="6" />
-                      </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                  </ItemsControl>
-
-                  <ItemsControl x:Name="CustomizeGroupsWide"
-                                Visibility="Collapsed"
-                                ItemsSource="{Binding ColorOptions}"
-                                ItemTemplate="{StaticResource ColorChipTemplate}">
-                    <ItemsControl.ItemsPanel>
-                      <ItemsPanelTemplate>
-                        <UniformGrid Columns="4" />
-                      </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                  </ItemsControl>
-                </Grid>
+                <!-- Color chips removed: all colors are now edited by clicking
+                     the mockup (background, border, warm, hot included). -->
               </Grid>
             </StackPanel>
           </Border>
+          </Grid>
         </ScrollViewer>
       </Grid>
 

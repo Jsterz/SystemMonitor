@@ -20,7 +20,8 @@ public sealed record OverlayItemDefinition(
     int DefaultFontSize,
     bool DefaultBold = false,
     bool DefaultItalic = false,
-    bool DefaultUnderline = false);
+    bool DefaultUnderline = false,
+    int DefaultBarThickness = 6);
 
 /// <summary>
 /// User-editable state for one overlay item. Stored per item in
@@ -40,6 +41,8 @@ public sealed class OverlayItemSettings
 
   public bool Underline { get; set; }
 
+  public int BarThickness { get; set; }
+
   public OverlayItemSettings Clone() => new()
   {
     Enabled = Enabled,
@@ -47,7 +50,8 @@ public sealed class OverlayItemSettings
     FontSize = FontSize,
     Bold = Bold,
     Italic = Italic,
-    Underline = Underline
+    Underline = Underline,
+    BarThickness = BarThickness
   };
 }
 
@@ -146,6 +150,39 @@ public static class OverlayItemCatalog
   public static IReadOnlyDictionary<string, OverlayItemDefinition> ById { get; } =
       Definitions.ToDictionary(d => d.Id, StringComparer.Ordinal);
 
+  /// <summary>Normalizes a saved item order into a full, duplicate-free list of catalogue ids.</summary>
+  public static List<string> NormalizeOrder(IReadOnlyList<string>? source)
+  {
+    var result = new List<string>();
+    var seen = new HashSet<string>(StringComparer.Ordinal);
+
+    if (source is not null)
+    {
+      foreach (var id in source)
+      {
+        if (string.IsNullOrWhiteSpace(id) || !ById.ContainsKey(id) || !seen.Add(id))
+        {
+          continue;
+        }
+
+        result.Add(id);
+      }
+    }
+
+    foreach (var definition in Definitions)
+    {
+      if (seen.Add(definition.Id))
+      {
+        result.Add(definition.Id);
+      }
+    }
+
+    return result;
+  }
+
+  public static IReadOnlyList<OverlayItemDefinition> GetOrderedDefinitions(IReadOnlyList<string>? order) =>
+      NormalizeOrder(order).Select(id => ById[id]).ToList();
+
   public static OverlayItemSettings CreateDefault(OverlayItemDefinition definition) => new()
   {
     Enabled = definition.DefaultEnabled,
@@ -153,7 +190,8 @@ public static class OverlayItemCatalog
     FontSize = definition.DefaultFontSize,
     Bold = definition.DefaultBold,
     Italic = definition.DefaultItalic,
-    Underline = definition.DefaultUnderline
+    Underline = definition.DefaultUnderline,
+    BarThickness = definition.DefaultBarThickness
   };
 
   public static Dictionary<string, OverlayItemSettings> CreateDefaults() =>
@@ -180,6 +218,12 @@ public static class OverlayItemCatalog
   public static int NormalizeFontSize(int size, OverlayItemDefinition definition) =>
       size <= 0 ? definition.DefaultFontSize : Math.Clamp(size, MinFontSize, MaxFontSize);
 
+  public const int MinBarThickness = 2;
+  public const int MaxBarThickness = 16;
+
+  public static int NormalizeBarThickness(int thickness, OverlayItemDefinition definition) =>
+      thickness <= 0 ? definition.DefaultBarThickness : Math.Clamp(thickness, MinBarThickness, MaxBarThickness);
+
   /// <summary>
   /// Ensures the dictionary contains an entry for every catalog item, clamps
   /// values and drops unknown keys. Missing entries receive their defaults so
@@ -201,7 +245,8 @@ public static class OverlayItemCatalog
           FontSize = NormalizeFontSize(existing.FontSize, definition),
           Bold = existing.Bold,
           Italic = existing.Italic,
-          Underline = existing.Underline
+          Underline = existing.Underline,
+          BarThickness = NormalizeBarThickness(existing.BarThickness, definition)
         };
       }
       else
@@ -230,7 +275,8 @@ public static class OverlayItemCatalog
       FontSize = NormalizeFontSize(source.FontSize, definition),
       Bold = source.Bold,
       Italic = source.Italic,
-      Underline = source.Underline
+      Underline = source.Underline,
+      BarThickness = NormalizeBarThickness(source.BarThickness, definition)
     };
   }
 
@@ -275,7 +321,9 @@ public static class OverlayItemCatalog
           aSize != bSize ||
           (a?.Bold ?? definition.DefaultBold) != (b?.Bold ?? definition.DefaultBold) ||
           (a?.Italic ?? definition.DefaultItalic) != (b?.Italic ?? definition.DefaultItalic) ||
-          (a?.Underline ?? definition.DefaultUnderline) != (b?.Underline ?? definition.DefaultUnderline))
+          (a?.Underline ?? definition.DefaultUnderline) != (b?.Underline ?? definition.DefaultUnderline) ||
+          (a?.BarThickness > 0 ? a.BarThickness : definition.DefaultBarThickness) !=
+          (b?.BarThickness > 0 ? b.BarThickness : definition.DefaultBarThickness))
       {
         return false;
       }
