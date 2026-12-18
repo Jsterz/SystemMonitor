@@ -7,42 +7,26 @@ namespace SystemMonitor.ViewModels;
 /// <summary>
 /// One enabled overlay item. Shared by the live overlay window and the
 /// Customize preview so the mockup always renders exactly what the overlay
-/// shows (order, visibility and per-item font style).
+/// shows (order, visibility and per-element font/colour styles).
 /// </summary>
 public sealed class OverlayItemViewModel : ObservableObject
 {
-  private string _fontFamilyName = OverlayItemCatalog.DefaultUiFont;
-  private FontFamily _fontFamily = new(OverlayItemCatalog.DefaultUiFont);
-  private double _fontSize = 11;
-  private double _barThickness = 6;
-  private CornerRadius _barCornerRadius = new(3);
-  private double _smallFontSize = 8;
-  private double _heroLabelFontSize = 11;
-  private double _heroSecondaryValueFontSize = 14;
-  private double _heroSecondaryLabelFontSize = 9;
-  private FontWeight _fontWeight = FontWeights.Normal;
-  private FontStyle _fontStyle = FontStyles.Normal;
-  private TextDecorationCollection? _textDecorations;
-
-  private Brush _headingBrush = OverlayColors.CreateBrush(OverlayColors.DefaultHeading);
-  private Brush _valueBrush = OverlayColors.CreateBrush(OverlayColors.DefaultText);
-  private Brush _secondaryValueBrush = OverlayColors.CreateBrush(OverlayColors.DefaultText);
-  private Brush _accentBrush = OverlayColors.CreateBrush(OverlayColors.DefaultAccent);
   private Brush _barBrush = OverlayColors.CreateBrush(OverlayColors.DefaultText);
-  private Brush _barTrackBrush = OverlayColors.CreateBrush(OverlayColors.DefaultBarsAndGraph);
   private Brush _panelBrush = OverlayColors.CreateBrush(OverlayColors.DefaultBarsAndGraph);
-  private Brush _graphBrush = OverlayColors.CreateBrush(OverlayColors.DefaultGraph);
-  private Brush _fpsBrush = OverlayColors.CreateBrush(OverlayColors.DefaultHeading);
+  private Brush _barTrackBrush = OverlayColors.CreateBrush(OverlayColors.DefaultBarsAndGraph);
 
-  private string _valueText = "--";
+  private string _valueText = string.Empty;
   private string _secondaryText = string.Empty;
   private string _subtitleText = string.Empty;
   private double _barValue;
+  private bool _hasValue;
   private bool _hasSecondary;
   private bool _hasSubtitle;
-  private string _fpsText = "--";
-  private string _averageText = "--";
-  private string _lowText = "--";
+  private string _fpsText = string.Empty;
+  private string _averageText = string.Empty;
+  private string _lowText = string.Empty;
+  private bool _hasAverage;
+  private bool _hasLow;
   private PointCollection _fpsHistoryPoints = new();
 
   public OverlayItemViewModel(
@@ -50,6 +34,14 @@ public sealed class OverlayItemViewModel : ObservableObject
       OverlayItemSettings settings)
   {
     Definition = definition;
+
+    Heading = new OverlayElementViewModel(OverlayElementRole.Heading);
+    LabelElement = new OverlayElementViewModel(OverlayElementRole.Label);
+    Value = new OverlayElementViewModel(OverlayElementRole.Value);
+    Chart = new OverlayElementViewModel(OverlayElementRole.Chart);
+    Bar = new OverlayElementViewModel(OverlayElementRole.Bar);
+
+    ApplyDefaultPalette();
     var normalized = OverlayItemCatalog.Normalize(definition.Id, settings);
     ApplyStyle(normalized, raiseNotifications: false);
   }
@@ -61,6 +53,16 @@ public sealed class OverlayItemViewModel : ObservableObject
   public OverlayItemPresentation Presentation => Definition.Presentation;
 
   public string Label => Definition.Label;
+
+  public OverlayElementViewModel Heading { get; }
+
+  public OverlayElementViewModel LabelElement { get; }
+
+  public OverlayElementViewModel Value { get; }
+
+  public OverlayElementViewModel Chart { get; }
+
+  public OverlayElementViewModel Bar { get; }
 
   /// <summary>Compact label drawn inside the overlay row (e.g. "CPU TEMP").</summary>
   public string RowLabel => Definition.Id switch
@@ -101,65 +103,94 @@ public sealed class OverlayItemViewModel : ObservableObject
 
   public Thickness ItemMargin => new(0, 0, 0, RowSpacing);
 
-  public string FontFamilyName => _fontFamilyName;
-
-  public FontFamily FontFamily => _fontFamily;
-
-  public double FontSize => _fontSize;
-
-  public double BarThickness => _barThickness;
-
-  public CornerRadius BarCornerRadius => _barCornerRadius;
-
-  public double SmallFontSize => _smallFontSize;
-
-  public double HeroLabelFontSize => _heroLabelFontSize;
-
-  public double HeroSecondaryValueFontSize => _heroSecondaryValueFontSize;
-
-  public double HeroSecondaryLabelFontSize => _heroSecondaryLabelFontSize;
-
-  public FontWeight FontWeight => _fontWeight;
-
-  public FontStyle FontStyle => _fontStyle;
-
-  public TextDecorationCollection? TextDecorations => _textDecorations;
-
-  public Brush HeadingBrush => _headingBrush;
-
-  public Brush ValueBrush => _valueBrush;
-
-  public Brush SecondaryValueBrush => _secondaryValueBrush;
-
-  public Brush AccentBrush => _accentBrush;
-
-  public Brush BarBrush => _barBrush;
-
-  public Brush BarTrackBrush => _barTrackBrush;
-
   public Brush PanelBrush => _panelBrush;
 
-  public Brush GraphBrush => _graphBrush;
-
-  public Brush FpsBrush => _fpsBrush;
+  public Brush BarTrackBrush => _barTrackBrush;
 
   public string ValueText
   {
     get => _valueText;
-    private set => SetProperty(ref _valueText, value);
+    private set
+    {
+      var cleaned = NormalizeDisplay(value);
+      if (SetProperty(ref _valueText, cleaned))
+      {
+        HasValue = cleaned.Length > 0;
+      }
+    }
   }
 
   public string SecondaryText
   {
     get => _secondaryText;
-    private set => SetProperty(ref _secondaryText, value);
+    private set
+    {
+      var cleaned = NormalizeDisplay(value);
+      if (SetProperty(ref _secondaryText, cleaned))
+      {
+        HasSecondary = cleaned.Length > 0;
+      }
+    }
   }
 
   public string SubtitleText
   {
     get => _subtitleText;
-    private set => SetProperty(ref _subtitleText, value);
+    private set
+    {
+      var cleaned = NormalizeDisplay(value);
+      if (SetProperty(ref _subtitleText, cleaned))
+      {
+        HasSubtitle = cleaned.Length > 0;
+      }
+    }
   }
+
+  /// <summary>True when the item's primary value is available and should be shown.</summary>
+  public bool HasValue
+  {
+    get => _hasValue;
+    private set
+    {
+      if (SetProperty(ref _hasValue, value))
+      {
+        OnPropertyChanged(nameof(ItemVisibility));
+      }
+    }
+  }
+
+  /// <summary>Hides items whose value is unavailable instead of showing placeholder dashes.</summary>
+  public Visibility ItemVisibility => HasValue ? Visibility.Visible : Visibility.Collapsed;
+
+  /// <summary>True when the FPS average is available and should be shown.</summary>
+  public bool HasAverage
+  {
+    get => _hasAverage;
+    private set
+    {
+      if (SetProperty(ref _hasAverage, value))
+      {
+        OnPropertyChanged(nameof(AverageVisibility));
+      }
+    }
+  }
+
+  public Visibility AverageVisibility => HasAverage ? Visibility.Visible : Visibility.Collapsed;
+
+  /// <summary>True when the FPS 1% low is available and should be shown.</summary>
+  public bool HasLow
+  {
+    get => _hasLow;
+    private set
+    {
+      if (SetProperty(ref _hasLow, value))
+      {
+        OnPropertyChanged(nameof(LowVisibility));
+      }
+    }
+  }
+
+  public Visibility LowVisibility => HasLow ? Visibility.Visible : Visibility.Collapsed;
 
   public double BarValue
   {
@@ -198,19 +229,52 @@ public sealed class OverlayItemViewModel : ObservableObject
   public string FpsText
   {
     get => _fpsText;
-    private set => SetProperty(ref _fpsText, value);
+    private set
+    {
+      var cleaned = NormalizeDisplay(value);
+      if (SetProperty(ref _fpsText, cleaned))
+      {
+        HasValue = cleaned.Length > 0;
+      }
+    }
   }
 
   public string AverageText
   {
     get => _averageText;
-    private set => SetProperty(ref _averageText, value);
+    private set
+    {
+      var cleaned = NormalizeDisplay(value);
+      if (SetProperty(ref _averageText, cleaned))
+      {
+        HasAverage = cleaned.Length > 0;
+      }
+    }
   }
 
   public string LowText
   {
     get => _lowText;
-    private set => SetProperty(ref _lowText, value);
+    private set
+    {
+      var cleaned = NormalizeDisplay(value);
+      if (SetProperty(ref _lowText, cleaned))
+      {
+        HasLow = cleaned.Length > 0;
+      }
+    }
+  }
+
+  /// <summary>Treats empty strings and the legacy "--" placeholder as absent values.</summary>
+  private static string NormalizeDisplay(string? text)
+  {
+    if (string.IsNullOrWhiteSpace(text))
+    {
+      return string.Empty;
+    }
+
+    var trimmed = text.Trim();
+    return trimmed == "--" ? string.Empty : trimmed;
   }
 
   public PointCollection FpsHistoryPoints
@@ -223,36 +287,35 @@ public sealed class OverlayItemViewModel : ObservableObject
   {
     var normalized = OverlayItemCatalog.Normalize(Definition.Id, settings);
 
-    _fontFamilyName = OverlayItemCatalog.NormalizeFontFamily(normalized.FontFamily, Definition);
-    _fontFamily = new FontFamily(_fontFamilyName);
-    _fontSize = OverlayItemCatalog.NormalizeFontSize(normalized.FontSize, Definition);
-    _barThickness = OverlayItemCatalog.NormalizeBarThickness(normalized.BarThickness, Definition);
-    _barCornerRadius = new CornerRadius(_barThickness / 2);
-    _smallFontSize = Math.Max(6, Math.Round(_fontSize * 0.72));
-    _heroLabelFontSize = Math.Max(8, Math.Round(_fontSize * 0.26));
-    _heroSecondaryValueFontSize = Math.Max(9, Math.Round(_fontSize * 0.33));
-    _heroSecondaryLabelFontSize = Math.Max(7, Math.Round(_fontSize * 0.21));
-    _fontWeight = settings.Bold ? FontWeights.Bold : FontWeights.Normal;
-    _fontStyle = settings.Italic ? FontStyles.Italic : FontStyles.Normal;
-    _textDecorations = settings.Underline ? System.Windows.TextDecorations.Underline : null;
+    Heading.ApplySettings(normalized.GetElement(OverlayElementRole.Heading)
+        ?? OverlayItemCatalog.CreateDefaultElement(Definition, OverlayElementRole.Heading));
+    LabelElement.ApplySettings(normalized.GetElement(OverlayElementRole.Label)
+        ?? OverlayItemCatalog.CreateDefaultElement(Definition, OverlayElementRole.Label));
+    Value.ApplySettings(normalized.GetElement(OverlayElementRole.Value)
+        ?? OverlayItemCatalog.CreateDefaultElement(Definition, OverlayElementRole.Value));
+    Chart.ApplySettings(normalized.GetElement(OverlayElementRole.Chart)
+        ?? OverlayItemCatalog.CreateDefaultElement(Definition, OverlayElementRole.Chart));
+    Bar.ApplySettings(normalized.GetElement(OverlayElementRole.Bar)
+        ?? OverlayItemCatalog.CreateDefaultElement(Definition, OverlayElementRole.Bar));
+  }
 
-    if (!raiseNotifications)
-    {
-      return;
-    }
+  private void ApplyDefaultPalette()
+  {
+    var heading = OverlayColors.CreateBrush(OverlayColors.DefaultHeading);
+    var value = OverlayColors.CreateBrush(OverlayColors.DefaultText);
+    var graph = OverlayColors.CreateBrush(OverlayColors.DefaultGraph);
+    var accent = OverlayColors.CreateBrush(OverlayColors.DefaultAccent);
+    var panel = OverlayColors.CreateBrush(OverlayColors.DefaultBarsAndGraph);
+    _panelBrush = panel;
+    _barTrackBrush = panel;
 
-    OnPropertyChanged(nameof(FontFamilyName));
-    OnPropertyChanged(nameof(FontFamily));
-    OnPropertyChanged(nameof(FontSize));
-    OnPropertyChanged(nameof(BarThickness));
-    OnPropertyChanged(nameof(BarCornerRadius));
-    OnPropertyChanged(nameof(SmallFontSize));
-    OnPropertyChanged(nameof(HeroLabelFontSize));
-    OnPropertyChanged(nameof(HeroSecondaryValueFontSize));
-    OnPropertyChanged(nameof(HeroSecondaryLabelFontSize));
-    OnPropertyChanged(nameof(FontWeight));
-    OnPropertyChanged(nameof(FontStyle));
-    OnPropertyChanged(nameof(TextDecorations));
+    Heading.SetPaletteBrush(Definition.Id == "fps" ? accent : heading);
+    LabelElement.SetPaletteBrush(heading);
+    Value.SetPaletteBrush(value);
+    Chart.SetPaletteBrush(graph);
+    Chart.SetPaletteBackgroundBrush(panel);
+    Bar.SetPaletteBrush(value);
+    Bar.SetPaletteBackgroundBrush(panel);
   }
 
   public void ApplyPalette(
@@ -266,13 +329,6 @@ public sealed class OverlayItemViewModel : ObservableObject
       Brush panel,
       Brush barTrack)
   {
-    _headingBrush = heading;
-    _valueBrush = value;
-    _secondaryValueBrush = value;
-    _accentBrush = accent;
-    _graphBrush = graph;
-    _panelBrush = panel;
-    _barTrackBrush = barTrack;
     _barBrush = Definition.Id switch
     {
       "cpu" => cpuBar,
@@ -280,79 +336,66 @@ public sealed class OverlayItemViewModel : ObservableObject
       "ram" => ramBar,
       _ => value
     };
+    _panelBrush = panel;
+    _barTrackBrush = barTrack;
 
-    OnPropertyChanged(nameof(HeadingBrush));
-    OnPropertyChanged(nameof(ValueBrush));
-    OnPropertyChanged(nameof(SecondaryValueBrush));
-    OnPropertyChanged(nameof(AccentBrush));
-    OnPropertyChanged(nameof(BarBrush));
-    OnPropertyChanged(nameof(BarTrackBrush));
+    Heading.SetPaletteBrush(Definition.Id == "fps" ? accent : heading);
+    LabelElement.SetPaletteBrush(heading);
+    Value.SetPaletteBrush(value);
+    Chart.SetPaletteBrush(graph);
+    Chart.SetPaletteBackgroundBrush(panel);
+    Bar.SetPaletteBrush(_barBrush);
+    Bar.SetPaletteBackgroundBrush(barTrack);
+
     OnPropertyChanged(nameof(PanelBrush));
-    OnPropertyChanged(nameof(GraphBrush));
+    OnPropertyChanged(nameof(BarTrackBrush));
   }
 
   public void SetBarRow(
-      string subtitle,
-      string value,
+      string? subtitle,
+      string? value,
       string? secondary,
       Brush secondaryBrush,
       double barValue)
   {
-    SubtitleText = subtitle;
-    HasSubtitle = !string.IsNullOrWhiteSpace(subtitle);
-    ValueText = value;
+    // Setters normalize away missing placeholders so the row and optional
+    // subtitle/temperature collapse cleanly instead of showing "--".
+    SubtitleText = subtitle ?? string.Empty;
+    ValueText = value ?? string.Empty;
     SecondaryText = secondary ?? string.Empty;
-    HasSecondary = !string.IsNullOrWhiteSpace(secondary);
-    _secondaryValueBrush = secondaryBrush;
-    OnPropertyChanged(nameof(SecondaryValueBrush));
+    Value.SetDynamicBrushes(null, secondaryBrush);
     BarValue = barValue;
   }
 
-  public void SetValue(string value, string? secondary, Brush? primaryBrush, Brush? secondaryBrush)
+  public void SetValue(string? value, string? secondary, Brush? primaryBrush, Brush? secondaryBrush)
   {
-    ValueText = value;
+    ValueText = value ?? string.Empty;
     SecondaryText = secondary ?? string.Empty;
-    HasSecondary = !string.IsNullOrWhiteSpace(secondary);
-
-    if (primaryBrush is not null)
-    {
-      _valueBrush = primaryBrush;
-      OnPropertyChanged(nameof(ValueBrush));
-    }
-
-    if (secondaryBrush is not null)
-    {
-      _secondaryValueBrush = secondaryBrush;
-      OnPropertyChanged(nameof(SecondaryValueBrush));
-    }
+    Value.SetDynamicBrushes(primaryBrush, secondaryBrush);
   }
 
   public void ResetValueBrush(Brush brush)
   {
-    _valueBrush = brush;
-    _secondaryValueBrush = brush;
-    OnPropertyChanged(nameof(ValueBrush));
-    OnPropertyChanged(nameof(SecondaryValueBrush));
+    Value.SetPaletteBrush(brush);
+    Value.SetDynamicBrushes(null, null);
   }
 
   public void SetSecondaryBrush(Brush brush)
   {
-    _secondaryValueBrush = brush;
-    OnPropertyChanged(nameof(SecondaryValueBrush));
+    Value.SetDynamicBrushes(null, brush);
   }
 
   public void SetFps(
-      string fps,
-      string average,
-      string low,
+      string? fps,
+      string? average,
+      string? low,
       PointCollection historyPoints,
       Brush fpsBrush)
   {
-    FpsText = fps;
-    AverageText = average;
-    LowText = low;
+    FpsText = fps ?? string.Empty;
+    AverageText = average ?? string.Empty;
+    LowText = low ?? string.Empty;
     FpsHistoryPoints = historyPoints;
-    _fpsBrush = fpsBrush;
-    OnPropertyChanged(nameof(FpsBrush));
+    Heading.SetDynamicBrushes(fpsBrush, null);
   }
 }

@@ -680,105 +680,30 @@ Focusable="False" />
                             HorizontalAlignment="Left"
                             VerticalAlignment="Top">
                       <StackPanel>
-                        <TextBlock Text="{Binding SelectedOverlayItem.Label}"
+                        <TextBlock Text="{Binding SelectedEditorTitle}"
                                    Style="{StaticResource SubsectionTitle}"
-                                   Margin="0,0,0,8" />
-                        <!-- Per-item font style: only for items that draw text -->
-                        <StackPanel Visibility="{Binding SelectedItemHasText, Converter={StaticResource BoolToVis}}">
-                        <Grid Margin="0,0,0,8">
-                          <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                          </Grid.ColumnDefinitions>
-                          <TextBlock Grid.Column="0"
-                                     Text="{Binding SelectedOverlayItem.Label}"
-                                     Style="{StaticResource SubsectionTitle}"
-                                     Margin="0" />
-                          <TextBlock Grid.Column="1"
-                                     Text="{Binding SelectedOverlayItem.Label}"
-                                     Style="{StaticResource FieldLabel}"
-                                     FontSize="11"
-                                     Margin="8,0,0,0" />
-                        </Grid>
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,2" />
+                        <TextBlock Text="{Binding SelectedEditorDescription}"
+                                   Style="{StaticResource MutedText}"
+                                   FontSize="10"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,10" />
 
-                        <Grid Margin="0,0,0,8">
-                          <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="44" />
-                            <ColumnDefinition Width="*" />
-                          </Grid.ColumnDefinitions>
-                          <TextBlock Grid.Column="0" Text="Font"
-                                     Style="{StaticResource FieldLabel}" />
-                          <ComboBox Grid.Column="1"
-                                    ItemsSource="{Binding FontFamilies}"
-                                    SelectedItem="{Binding SelectedOverlayItem.FontFamily, Mode=TwoWay}"
-                                    VerticalAlignment="Center"
-                                    ToolTip="Font family for the selected overlay item" />
-                        </Grid>
-
-                        <Grid Margin="0,0,0,8">
-                          <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="44" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                          </Grid.ColumnDefinitions>
-                          <TextBlock Grid.Column="0" Text="Size"
-                                     Style="{StaticResource FieldLabel}" />
-                          <ComboBox Grid.Column="1"
-                                    ItemsSource="{Binding FontSizes}"
-                                    SelectedItem="{Binding SelectedOverlayItem.FontSize, Mode=TwoWay}"
-                                    Width="84"
-                                    HorizontalAlignment="Left"
-                                    VerticalAlignment="Center"
-                                    ToolTip="Font size in points (8–72)" />
-                        </Grid>
-
-                        <Grid Margin="0,0,0,8">
-                          <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="44" />
-                            <ColumnDefinition Width="*" />
-                          </Grid.ColumnDefinitions>
-                          <TextBlock Grid.Column="0" Text="Style"
-                                     Style="{StaticResource FieldLabel}" />
-                          <StackPanel Grid.Column="1" Orientation="Horizontal">
-                            <ToggleButton Style="{StaticResource StyleToggleButton}"
-                                          Content="B"
-                                          FontWeight="Bold"
-                                          IsChecked="{Binding SelectedOverlayItem.Bold, Mode=TwoWay}"
-                                          ToolTip="Bold"
-                                          Margin="0,0,6,0" />
-                            <ToggleButton Style="{StaticResource StyleToggleButton}"
-                                          Content="I"
-                                          FontStyle="Italic"
-                                          IsChecked="{Binding SelectedOverlayItem.Italic, Mode=TwoWay}"
-                                          ToolTip="Italic"
-                                          Margin="0,0,6,0" />
-                            <ToggleButton Style="{StaticResource StyleToggleButton}"
-                                          IsChecked="{Binding SelectedOverlayItem.Underline, Mode=TwoWay}"
-                                          ToolTip="Underline">
-                              <TextBlock Text="U" TextDecorations="Underline" />
-                            </ToggleButton>
-                          </StackPanel>
-                        </Grid>
-
-                        <Button Content="Reset this item's style"
-                                Style="{StaticResource SettingsButton}"
-                                Click="ResetSelectedItemStyle_Click"
-                                HorizontalAlignment="Stretch"
-                                Margin="0,2,0,0" />
-                        </StackPanel>
-
-                        <!-- Bar thickness: only for items that draw a bar -->
-                        <StackPanel Visibility="{Binding SelectedItemIsBar, Converter={StaticResource BoolToVis}}">
+                        <!-- Text elements: font, size and style -->
+                        <StackPanel Visibility="{Binding SelectedElementHasText, Converter={StaticResource BoolToVis}}">
                           <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="44" />
                               <ColumnDefinition Width="*" />
-                              <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0"
-                                       Text="Bar"
-                                       Style="{StaticResource SubsectionTitle}"
-                                       Margin="0" />
-
+                            <TextBlock Grid.Column="0" Text="Font"
+                                       Style="{StaticResource FieldLabel}" />
+                            <ComboBox Grid.Column="1"
+                                      ItemsSource="{Binding FontFamilies}"
+                                      SelectedItem="{Binding SelectedElementFontFamily, Mode=TwoWay}"
+                                      VerticalAlignment="Center"
+                                      ToolTip="Font family for this element" />
                           </Grid>
 
                           <Grid Margin="0,0,0,8">
@@ -789,98 +714,318 @@ Focusable="False" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="Size"
                                        Style="{StaticResource FieldLabel}" />
+                            <ComboBox Grid.Column="1"
+                                      ItemsSource="{Binding FontSizes}"
+                                      SelectedItem="{Binding SelectedElementFontSize, Mode=TwoWay}"
+                                      Width="84"
+                                      HorizontalAlignment="Left"
+                                      VerticalAlignment="Center"
+                                      ToolTip="Font size in points (8–72)" />
+                          </Grid>
+
+                          <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="44" />
+                              <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Style"
+                                       Style="{StaticResource FieldLabel}" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                              <ToggleButton Style="{StaticResource StyleToggleButton}"
+                                            Content="B"
+                                            FontWeight="Bold"
+                                            IsChecked="{Binding SelectedElementBold, Mode=TwoWay}"
+                                            ToolTip="Bold"
+                                            Margin="0,0,6,0" />
+                              <ToggleButton Style="{StaticResource StyleToggleButton}"
+                                            Content="I"
+                                            FontStyle="Italic"
+                                            IsChecked="{Binding SelectedElementItalic, Mode=TwoWay}"
+                                            ToolTip="Italic"
+                                            Margin="0,0,6,0" />
+                              <ToggleButton Style="{StaticResource StyleToggleButton}"
+                                            IsChecked="{Binding SelectedElementUnderline, Mode=TwoWay}"
+                                            ToolTip="Underline">
+                                <TextBlock Text="U" TextDecorations="Underline" />
+                              </ToggleButton>
+                            </StackPanel>
+                          </Grid>
+                        </StackPanel>
+
+                        <!-- Non-text elements: chart height or bar thickness -->
+                        <StackPanel Visibility="{Binding SelectedElementHasSize, Converter={StaticResource BoolToVis}}">
+                          <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="64" />
+                              <ColumnDefinition Width="*" />
+                              <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Text="{Binding SelectedElementSizeLabel}"
+                                       Style="{StaticResource FieldLabel}" />
                             <Slider Grid.Column="1"
-                                    Minimum="2"
-                                    Maximum="16"
+                                    Minimum="{Binding SelectedElementSizeMin}"
+                                    Maximum="{Binding SelectedElementSizeMax}"
                                     TickFrequency="1"
                                     IsSnapToTickEnabled="True"
-                                    Value="{Binding SelectedItemBarThickness, Mode=TwoWay}"
+                                    Value="{Binding SelectedElementSize, Mode=TwoWay}"
                                     VerticalAlignment="Center"
-                                    Margin="0,0,8,0"
-                                    ToolTip="How thick the bar is, in pixels (2–16)" />
+                                    Margin="0,0,8,0" />
                             <TextBlock Grid.Column="2"
-                                       Text="{Binding SelectedItemBarThicknessText}"
+                                       Text="{Binding SelectedElementSizeText}"
                                        Style="{StaticResource ValueText}"
                                        MinWidth="34" />
                           </Grid>
+                        </StackPanel>
 
-                          <Button Content="Reset this bar"
+                        <!-- Element colour and opacity: heading, label, value, chart or bar -->
+                        <StackPanel Visibility="{Binding IsElementSelection, Converter={StaticResource BoolToVis}}">
+                          <!-- Front colour: text colour, bar value fill or graph line. -->
+                          <Border Cursor="Hand"
+                                  BorderThickness="1"
+                                  CornerRadius="7"
+                                  Padding="6"
+                                  Margin="0,0,0,6"
+                                  Tag="Front"
+                                  PreviewMouseLeftButtonDown="ElementColorSlot_MouseLeftButtonDown"
+                                  ToolTip="Select the front colour, then pick a swatch or use the rainbow picker.">
+                            <Border.Style>
+                              <Style TargetType="Border">
+                                <Setter Property="Background" Value="Transparent" />
+                                <Setter Property="BorderBrush" Value="Transparent" />
+                                <Style.Triggers>
+                                  <DataTrigger Binding="{Binding SelectedElementFrontColorActive}" Value="True">
+                                    <Setter Property="BorderBrush" Value="{StaticResource TextBrush}" />
+                                  </DataTrigger>
+                                </Style.Triggers>
+                              </Style>
+                            </Border.Style>
+                            <Grid>
+                              <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                              </Grid.RowDefinitions>
+                              <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                              </Grid.ColumnDefinitions>
+                              <Border Grid.Column="0"
+                                      Width="34"
+                                      Height="34"
+                                      CornerRadius="6"
+                                      BorderBrush="{StaticResource BorderBrush}"
+                                      BorderThickness="1"
+                                      Margin="0,0,10,0">
+                                <Grid>
+                                  <Border Background="{StaticResource CheckerboardBrush}" CornerRadius="5" />
+                                  <Border Background="{Binding SelectedElementColorBrush}" CornerRadius="5" />
+                                </Grid>
+                              </Border>
+                              <TextBlock Grid.Column="1"
+                                         Text="{Binding SelectedElementFrontColorLabel}"
+                                         FontSize="12"
+                                         FontWeight="SemiBold"
+                                         VerticalAlignment="Center" />
+                              <TextBlock Grid.Column="2"
+                                         Text="{Binding SelectedElementColorHex}"
+                                         FontFamily="{StaticResource MonoFont}"
+                                         FontSize="11"
+                                         Foreground="{StaticResource TextMutedBrush}"
+                                         VerticalAlignment="Center"
+                                         Margin="8,0,0,0" />
+                              <Grid Grid.Row="1"
+                                    Grid.ColumnSpan="3"
+                                    Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                  <ColumnDefinition Width="Auto" />
+                                  <ColumnDefinition Width="*" />
+                                  <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="Opacity"
+                                           Style="{StaticResource FieldLabel}"
+                                           Margin="0,0,8,0"
+                                           ToolTip="Opacity of the front colour only (0% = fully transparent, 100% = solid)." />
+                                <Slider Grid.Column="1"
+                                        Minimum="0"
+                                        Maximum="100"
+                                        TickFrequency="1"
+                                        IsSnapToTickEnabled="True"
+                                        Value="{Binding SelectedElementOpacityPercent, Mode=TwoWay}"
+                                        VerticalAlignment="Center"
+                                        Margin="0,0,8,0"
+                                        ToolTip="Opacity of the front colour only (0% = fully transparent, 100% = solid)." />
+                                <TextBlock Grid.Column="2"
+                                           Text="{Binding SelectedElementOpacityText}"
+                                           Style="{StaticResource ValueText}"
+                                           VerticalAlignment="Center"
+                                           MinWidth="34" />
+                              </Grid>
+                            </Grid>
+                          </Border>
+
+                          <!-- Back colour: bar track/background or chart panel. -->
+                          <Border Cursor="Hand"
+                                  BorderThickness="1"
+                                  CornerRadius="7"
+                                  Padding="6"
+                                  Margin="0,0,0,6"
+                                  Tag="Back"
+                                  Visibility="{Binding SelectedElementHasBackgroundColor, Converter={StaticResource BoolToVis}}"
+                                  PreviewMouseLeftButtonDown="ElementColorSlot_MouseLeftButtonDown"
+                                  ToolTip="Select the back colour, then pick a swatch or use the rainbow picker.">
+                            <Border.Style>
+                              <Style TargetType="Border">
+                                <Setter Property="Background" Value="Transparent" />
+                                <Setter Property="BorderBrush" Value="Transparent" />
+                                <Style.Triggers>
+                                  <DataTrigger Binding="{Binding SelectedElementBackColorActive}" Value="True">
+                                    <Setter Property="BorderBrush" Value="{StaticResource TextBrush}" />
+                                  </DataTrigger>
+                                </Style.Triggers>
+                              </Style>
+                            </Border.Style>
+                            <Grid>
+                              <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                              </Grid.RowDefinitions>
+                              <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                              </Grid.ColumnDefinitions>
+                              <Border Grid.Column="0"
+                                      Width="34"
+                                      Height="34"
+                                      CornerRadius="6"
+                                      BorderBrush="{StaticResource BorderBrush}"
+                                      BorderThickness="1"
+                                      Margin="0,0,10,0">
+                                <Grid>
+                                  <Border Background="{StaticResource CheckerboardBrush}" CornerRadius="5" />
+                                  <Border Background="{Binding SelectedElementBackColorBrush}" CornerRadius="5" />
+                                </Grid>
+                              </Border>
+                              <TextBlock Grid.Column="1"
+                                         Text="{Binding SelectedElementBackColorLabel}"
+                                         FontSize="12"
+                                         FontWeight="SemiBold"
+                                         VerticalAlignment="Center" />
+                              <TextBlock Grid.Column="2"
+                                         Text="{Binding SelectedElementBackColorHex}"
+                                         FontFamily="{StaticResource MonoFont}"
+                                         FontSize="11"
+                                         Foreground="{StaticResource TextMutedBrush}"
+                                         VerticalAlignment="Center"
+                                         Margin="8,0,0,0" />
+                              <Grid Grid.Row="1"
+                                    Grid.ColumnSpan="3"
+                                    Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                  <ColumnDefinition Width="Auto" />
+                                  <ColumnDefinition Width="*" />
+                                  <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="Opacity"
+                                           Style="{StaticResource FieldLabel}"
+                                           Margin="0,0,8,0"
+                                           ToolTip="Opacity of the back colour only (0% = fully transparent, 100% = solid)." />
+                                <Slider Grid.Column="1"
+                                        Minimum="0"
+                                        Maximum="100"
+                                        TickFrequency="1"
+                                        IsSnapToTickEnabled="True"
+                                        Value="{Binding SelectedElementBackOpacityPercent, Mode=TwoWay}"
+                                        VerticalAlignment="Center"
+                                        Margin="0,0,8,0"
+                                        ToolTip="Opacity of the back colour only (0% = fully transparent, 100% = solid)." />
+                                <TextBlock Grid.Column="2"
+                                           Text="{Binding SelectedElementBackOpacityText}"
+                                           Style="{StaticResource ValueText}"
+                                           VerticalAlignment="Center"
+                                           MinWidth="34" />
+                              </Grid>
+                            </Grid>
+                          </Border>
+
+                          <Button Content="Reset this element"
                                   Style="{StaticResource SettingsButton}"
-                                  Click="ResetSelectedItemBar_Click"
+                                  Click="ResetSelectedElement_Click"
                                   HorizontalAlignment="Stretch"
                                   Margin="0,2,0,0" />
                         </StackPanel>
 
-
-
-                        <!-- Selected colour editing: only for color targets -->
-                        <StackPanel Visibility="{Binding SelectedItemIsColor, Converter={StaticResource BoolToVis}}">
-                        <Grid Margin="0,0,0,8">
-                          <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                          </Grid.ColumnDefinitions>
-                          <Border Width="40"
-                                  Height="40"
-                                  CornerRadius="8"
-                                  BorderBrush="{StaticResource BorderBrush}"
-                                  BorderThickness="1"
-                                  Margin="0,0,10,0">
-                            <Grid>
-                              <Border Background="{StaticResource CheckerboardBrush}" CornerRadius="7" />
-                              <Border Background="{Binding SelectedColorBrush}" CornerRadius="7" />
-                            </Grid>
-                          </Border>
-                          <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock Text="Colour"
+                        <!-- Global colour targets: background, border, warm and hot -->
+                        <StackPanel Visibility="{Binding IsColorTargetSelection, Converter={StaticResource BoolToVis}}">
+                          <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="Auto" />
+                              <ColumnDefinition Width="*" />
+                              <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="40"
+                                    Height="40"
+                                    CornerRadius="8"
+                                    BorderBrush="{StaticResource BorderBrush}"
+                                    BorderThickness="1"
+                                    Margin="0,0,10,0">
+                              <Grid>
+                                <Border Background="{StaticResource CheckerboardBrush}" CornerRadius="7" />
+                                <Border Background="{Binding SelectedColorBrush}" CornerRadius="7" />
+                              </Grid>
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                              <TextBlock Text="Colour"
+                                         FontSize="10"
+                                         Foreground="{StaticResource TextMutedBrush}" />
+                              <TextBlock Text="{Binding SelectedColorLabel}"
+                                         FontSize="13"
+                                         FontWeight="SemiBold"
+                                         TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="2"
+                                       Text="{Binding SelectedColorDisplayHex}"
+                                       FontFamily="{StaticResource MonoFont}"
                                        FontSize="10"
-                                       Foreground="{StaticResource TextMutedBrush}" />
-                            <TextBlock Text="{Binding SelectedColorLabel}"
-                                       FontSize="13"
-                                       FontWeight="SemiBold"
-                                       TextTrimming="CharacterEllipsis" />
-                          </StackPanel>
-                          <TextBlock Grid.Column="2"
-                                     Text="{Binding SelectedColorDisplayHex}"
-                                     FontFamily="{StaticResource MonoFont}"
-                                     FontSize="10"
-                                     Foreground="{StaticResource TextMutedBrush}"
-                                     VerticalAlignment="Center"
-                                     Margin="8,0,0,0" />
-                        </Grid>
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       VerticalAlignment="Center"
+                                       Margin="8,0,0,0" />
+                          </Grid>
 
-                        <Grid Margin="0,0,0,8">
-                          <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                          </Grid.ColumnDefinitions>
-                          <TextBlock Grid.Column="0" Text="Opacity"
-                                     Style="{StaticResource FieldLabel}"
-                                     Margin="0,0,8,0"
-                                     ToolTip="Opacity of the selected colour only (0% = fully transparent, 100% = solid). Text and bars stay unaffected." />
-                          <Slider Grid.Column="1"
-                                  Minimum="0"
-                                  Maximum="100"
-                                  TickFrequency="1"
-                                  IsSnapToTickEnabled="True"
-                                  Value="{Binding SelectedColorAlphaPercent, Mode=TwoWay}"
-                                  VerticalAlignment="Center"
-                                  Margin="0,0,8,0"
-                                  ToolTip="Opacity of the selected colour only (0% = fully transparent, 100% = solid)." />
-                          <TextBlock Grid.Column="2"
-                                     Text="{Binding SelectedColorAlphaText}"
-                                     Style="{StaticResource ValueText}"
-                                     VerticalAlignment="Center"
-                                     MinWidth="34" />
-                        </Grid>
+                          <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="Auto" />
+                              <ColumnDefinition Width="*" />
+                              <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Opacity"
+                                       Style="{StaticResource FieldLabel}"
+                                       Margin="0,0,8,0"
+                                       ToolTip="Opacity of the selected colour only (0% = fully transparent, 100% = solid)." />
+                            <Slider Grid.Column="1"
+                                    Minimum="0"
+                                    Maximum="100"
+                                    TickFrequency="1"
+                                    IsSnapToTickEnabled="True"
+                                    Value="{Binding SelectedColorAlphaPercent, Mode=TwoWay}"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,8,0"
+                                    ToolTip="Opacity of the selected colour only (0% = fully transparent, 100% = solid)." />
+                            <TextBlock Grid.Column="2"
+                                       Text="{Binding SelectedColorAlphaText}"
+                                       Style="{StaticResource ValueText}"
+                                       VerticalAlignment="Center"
+                                       MinWidth="34" />
+                          </Grid>
 
-                        <Button Content="Reset this colour"
-                                Style="{StaticResource SettingsButton}"
-                                Click="ResetSelectedColor_Click"
-                                HorizontalAlignment="Stretch"
-                                Margin="0,2,0,0" />
+                          <Button Content="Reset this colour"
+                                  Style="{StaticResource SettingsButton}"
+                                  Click="ResetSelectedColor_Click"
+                                  HorizontalAlignment="Stretch"
+                                  Margin="0,2,0,0" />
                         </StackPanel>
                       </StackPanel>
                     </Border>

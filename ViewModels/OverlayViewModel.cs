@@ -381,7 +381,7 @@ public sealed class OverlayViewModel : ObservableObject
 
     GpuUsageText = snapshot.GpuUsagePercent.HasValue
         ? $"{snapshot.GpuUsagePercent.Value:0}%"
-        : "--";
+        : string.Empty;
     GpuTempText = FormatTemperature(snapshot.GpuTempC);
     _gpuTempC = snapshot.GpuTempC;
     GpuTempBrush = TemperatureBrush(_gpuTempC);
@@ -399,7 +399,7 @@ public sealed class OverlayViewModel : ObservableObject
 
     RamText = snapshot.RamTotalGb > 0
         ? $"{snapshot.RamUsedGb:0.0} / {snapshot.RamTotalGb:0} GB"
-        : "--";
+        : string.Empty;
     RamValue = snapshot.RamUsagePercent;
 
     if (snapshot.RamSpeedMhz != _lastRamSpeedMhz)
@@ -450,7 +450,12 @@ public sealed class OverlayViewModel : ObservableObject
           break;
 
         case "ram":
-          item.SetBarRow(RamModelText, $"{RamValue:0}%", null, _valueBrush, RamValue);
+          item.SetBarRow(
+              RamModelText,
+              snapshot.RamTotalGb > 0 ? $"{RamValue:0}%" : string.Empty,
+              null,
+              _valueBrush,
+              RamValue);
           break;
 
         case "target":
@@ -478,12 +483,13 @@ public sealed class OverlayViewModel : ObservableObject
           break;
 
         case "gpu.vram":
+          var vramPercent = VramPercentOrNull(snapshot.GpuVramUsedMb, snapshot.GpuVramTotalMb);
           item.SetBarRow(
               GpuModelText,
-              $"{VramPercent(snapshot.GpuVramUsedMb, snapshot.GpuVramTotalMb):0}%",
+              FormatPercent(vramPercent),
               FormatTemperature(snapshot.GpuVramTempC),
               TemperatureBrush(snapshot.GpuVramTempC),
-              VramPercent(snapshot.GpuVramUsedMb, snapshot.GpuVramTotalMb));
+              vramPercent ?? 0);
           break;
 
         case "gpu.vramtemp":
@@ -500,8 +506,8 @@ public sealed class OverlayViewModel : ObservableObject
 
         case "gpu2.usage":
           item.SetBarRow(
-              gpu2 is null ? "--" : ShortenGpuModel(gpu2.Name),
-              gpu2?.UsagePercent is { } u2 ? $"{u2:0}%" : "--",
+              gpu2 is null ? string.Empty : ShortenGpuModel(gpu2.Name),
+              gpu2?.UsagePercent is { } u2 ? $"{u2:0}%" : string.Empty,
               null,
               _valueBrush,
               gpu2?.UsagePercent ?? 0);
@@ -520,12 +526,13 @@ public sealed class OverlayViewModel : ObservableObject
           break;
 
         case "gpu2.vram":
+          var vram2Percent = VramPercentOrNull(gpu2?.VramUsedMb, gpu2?.VramTotalMb);
           item.SetBarRow(
-              gpu2 is null ? "--" : ShortenGpuModel(gpu2.Name),
-              $"{VramPercent(gpu2?.VramUsedMb, gpu2?.VramTotalMb):0}%",
+              gpu2 is null ? string.Empty : ShortenGpuModel(gpu2.Name),
+              FormatPercent(vram2Percent),
               FormatTemperature(gpu2?.VramTempC),
               TemperatureBrush(gpu2?.VramTempC),
-              VramPercent(gpu2?.VramUsedMb, gpu2?.VramTotalMb));
+              vram2Percent ?? 0);
           break;
 
         case "gpu2.fan":
@@ -536,16 +543,16 @@ public sealed class OverlayViewModel : ObservableObject
   }
 
   private static string FormatClock(double? mhz) =>
-      mhz.HasValue ? $"{mhz.Value / 1000.0:0.00} GHz" : "--";
+      mhz.HasValue ? $"{mhz.Value / 1000.0:0.00} GHz" : string.Empty;
 
   private static string FormatRpm(double? rpm) =>
-      rpm.HasValue ? $"{rpm.Value:0} RPM" : "--";
+      rpm.HasValue ? $"{rpm.Value:0} RPM" : string.Empty;
 
   private static string FormatVram(double? usedMb, double? totalMb)
   {
     if (usedMb is not > 0 || totalMb is not > 0)
     {
-      return "--";
+      return string.Empty;
     }
 
     var usedGb = usedMb.Value / 1024.0;
@@ -554,13 +561,16 @@ public sealed class OverlayViewModel : ObservableObject
     return $"{usedGb:0.0}/{totalGb:0.0} GB · {percent:0}%";
   }
 
-  private static double VramPercent(double? usedMb, double? totalMb) =>
+  private static string FormatPercent(double? percent) =>
+      percent.HasValue ? $"{percent.Value:0}%" : string.Empty;
+
+  private static double? VramPercentOrNull(double? usedMb, double? totalMb) =>
       usedMb is > 0 && totalMb is > 0
           ? Math.Clamp(usedMb.Value / totalMb.Value * 100.0, 0, 100)
-          : 0;
+          : null;
 
   private static string FormatFps(double? value) =>
-      value.HasValue && value.Value > 0 ? $"{value.Value:0}" : "--";
+      value.HasValue && value.Value > 0 ? $"{value.Value:0}" : string.Empty;
 
   private void UpdateFpsHistory(double? fps)
   {
@@ -626,10 +636,10 @@ public sealed class OverlayViewModel : ObservableObject
   }
 
   private static string FormatTemperature(double? value) =>
-      value.HasValue ? $"{value.Value:0}°C" : "--";
+      value.HasValue ? $"{value.Value:0}°C" : string.Empty;
 
   private static string FormatRamModelText(int? speedMhz) =>
-      speedMhz is > 0 ? $"{speedMhz}MHz" : "--";
+      speedMhz is > 0 ? $"{speedMhz}MHz" : string.Empty;
 
   /// <summary>
   /// Shortens a CPU name to its model number for the line under the CPU

@@ -4,7 +4,8 @@ namespace SystemMonitor.ViewModels;
 
 /// <summary>
 /// Editable UI state for one catalogue item in the Customize page: whether
-/// it is shown and its per-item font style.
+/// it is shown, its legacy base style and the per-element styles edited by
+/// clicking the mockup (heading, label, value, chart, bar).
 /// </summary>
 public sealed class OverlayItemOption : ObservableObject
 {
@@ -19,6 +20,7 @@ public sealed class OverlayItemOption : ObservableObject
   private bool _isColorTarget;
   private OverlayColorTarget? _colorTarget;
   private bool _suppressChanged;
+  private readonly Dictionary<OverlayElementRole, OverlayElementSettings> _elements = new();
 
   public OverlayItemOption(OverlayItemDefinition definition)
   {
@@ -31,6 +33,12 @@ public sealed class OverlayItemOption : ObservableObject
     _italic = defaults.Italic;
     _underline = defaults.Underline;
     _barThickness = defaults.BarThickness;
+
+    foreach (var role in OverlayItemCatalog.RolesFor(definition.Presentation))
+    {
+      _elements[role] = defaults.GetElement(role)?.Clone()
+          ?? OverlayItemCatalog.CreateDefaultElement(definition, role);
+    }
   }
 
   public OverlayItemDefinition Definition { get; }
@@ -59,6 +67,9 @@ public sealed class OverlayItemOption : ObservableObject
   public string Label => Definition.Label;
 
   public string Group => Definition.Group;
+
+  public IReadOnlyList<OverlayElementRole> ElementRoles =>
+      OverlayItemCatalog.RolesFor(Definition.Presentation);
 
   public bool Enabled
   {
@@ -156,6 +167,45 @@ public sealed class OverlayItemOption : ObservableObject
     set => SetProperty(ref _isSelected, value);
   }
 
+  public OverlayElementSettings? GetElement(OverlayElementRole role) =>
+      _elements.TryGetValue(role, out var element) ? element : null;
+
+  /// <summary>Edits one element's style, normalizes it and raises Changed once.</summary>
+  public void UpdateElement(OverlayElementRole role, Action<OverlayElementSettings> update)
+  {
+    if (!_elements.TryGetValue(role, out var existing))
+    {
+      return;
+    }
+
+    update(existing);
+
+    var normalized = OverlayItemCatalog.Normalize(Definition.Id, ToSettings());
+    foreach (var itemRole in ElementRoles)
+    {
+      var element = normalized.GetElement(itemRole);
+      if (element is not null)
+      {
+        _elements[itemRole] = element.Clone();
+      }
+    }
+
+    RaiseChanged();
+  }
+
+  public void ResetElement(OverlayElementRole role)
+  {
+    if (!_elements.ContainsKey(role))
+    {
+      return;
+    }
+
+    var defaults = OverlayItemCatalog.CreateDefault(Definition);
+    _elements[role] = defaults.GetElement(role)?.Clone()
+        ?? OverlayItemCatalog.CreateDefaultElement(Definition, role);
+    RaiseChanged();
+  }
+
   public event EventHandler? Changed;
 
   public OverlayItemSettings ToSettings() => new()
@@ -166,7 +216,11 @@ public sealed class OverlayItemOption : ObservableObject
     Bold = Bold,
     Italic = Italic,
     Underline = Underline,
-    BarThickness = BarThickness
+    BarThickness = BarThickness,
+    Elements = _elements.ToDictionary(
+        pair => pair.Key.ToString(),
+        pair => pair.Value.Clone(),
+        StringComparer.OrdinalIgnoreCase)
   };
 
   public void Load(OverlayItemSettings settings)
@@ -182,6 +236,14 @@ public sealed class OverlayItemOption : ObservableObject
       Italic = normalized.Italic;
       Underline = normalized.Underline;
       BarThickness = normalized.BarThickness;
+
+      _elements.Clear();
+      foreach (var role in ElementRoles)
+      {
+        var element = normalized.GetElement(role);
+        _elements[role] = element?.Clone()
+            ?? OverlayItemCatalog.CreateDefaultElement(Definition, role);
+      }
     }
     finally
     {
@@ -192,19 +254,18 @@ public sealed class OverlayItemOption : ObservableObject
   public void ResetStyle()
   {
     var defaults = OverlayItemCatalog.CreateDefault(Definition);
-    _suppressChanged = true;
-    try
+    _fontFamily = defaults.FontFamily;
+    _fontSize = defaults.FontSize;
+    _bold = defaults.Bold;
+    _italic = defaults.Italic;
+    _underline = defaults.Underline;
+    _barThickness = defaults.BarThickness;
+
+    _elements.Clear();
+    foreach (var role in ElementRoles)
     {
-      FontFamily = defaults.FontFamily;
-      FontSize = defaults.FontSize;
-      Bold = defaults.Bold;
-      Italic = defaults.Italic;
-      Underline = defaults.Underline;
-      BarThickness = defaults.BarThickness;
-    }
-    finally
-    {
-      _suppressChanged = false;
+      _elements[role] = defaults.GetElement(role)?.Clone()
+          ?? OverlayItemCatalog.CreateDefaultElement(Definition, role);
     }
   }
 

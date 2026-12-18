@@ -714,9 +714,12 @@
     </Setter>
   </Style>
 
-  <!-- Overlay item templates shared by the live overlay and Customize preview -->
+  <!-- Overlay item templates shared by the live overlay and Customize preview.
+       Interactive elements are tagged "el:<Role>" so clicking them in the
+       Customize mockup opens that element's editor. -->
   <DataTemplate x:Key="OverlayFpsHeroTemplate">
-    <Grid Margin="{Binding ItemMargin}">
+    <Grid Margin="{Binding ItemMargin}"
+          Visibility="{Binding ItemVisibility}">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="Auto" />
@@ -726,57 +729,58 @@
 
       <TextBlock Grid.Column="0"
                  Text="{Binding FpsText}"
-                 FontFamily="{Binding FontFamily}"
-                 FontSize="{Binding FontSize}"
-                 FontWeight="{Binding FontWeight}"
-                 FontStyle="{Binding FontStyle}"
-                 TextDecorations="{Binding TextDecorations}"
-                 LineHeight="{Binding FontSize}"
-                 Foreground="{Binding FpsBrush}"
+                 FontFamily="{Binding Heading.FontFamily}"
+                 FontSize="{Binding Heading.FontSize}"
+                 FontWeight="{Binding Heading.FontWeight}"
+                 FontStyle="{Binding Heading.FontStyle}"
+                 TextDecorations="{Binding Heading.TextDecorations}"
+                 LineHeight="{Binding Heading.FontSize}"
+                 Foreground="{Binding Heading.Foreground}"
                  VerticalAlignment="Bottom"
-                 Tag="Accent" />
+                 Tag="el:Heading" />
       <TextBlock Grid.Column="1"
                  Text="FPS"
-                 FontFamily="{Binding FontFamily}"
-                 FontSize="{Binding HeroLabelFontSize}"
-                 FontWeight="{Binding FontWeight}"
-                 FontStyle="{Binding FontStyle}"
-                 TextDecorations="{Binding TextDecorations}"
-                 Foreground="{Binding HeadingBrush}"
+                 FontFamily="{Binding LabelElement.FontFamily}"
+                 FontSize="{Binding LabelElement.FontSize}"
+                 FontWeight="{Binding LabelElement.FontWeight}"
+                 FontStyle="{Binding LabelElement.FontStyle}"
+                 TextDecorations="{Binding LabelElement.TextDecorations}"
+                 Foreground="{Binding LabelElement.Foreground}"
                  Margin="6,0,0,7"
                  VerticalAlignment="Bottom"
-                 Tag="Heading" />
+                 Tag="el:Label" />
 
       <Border Grid.Column="2"
-              Width="88"
-              Height="38"
+              Width="{Binding Chart.ChartWidth}"
+              Height="{Binding Chart.ChartHeight}"
               Margin="10,0,10,4"
               HorizontalAlignment="Center"
               VerticalAlignment="Bottom"
-              Background="{Binding PanelBrush}"
-              BorderBrush="{Binding PanelBrush}"
+              Background="{Binding Chart.BackgroundBrush}"
+              BorderBrush="{Binding Chart.BackgroundBrush}"
               BorderThickness="1"
               CornerRadius="6"
               Padding="4,2"
-              Tag="BarsAndGraph">
-        <Grid>
-          <Line X1="0"
-                Y1="16"
-                X2="78"
-                Y2="16"
-                Stroke="{Binding BarTrackBrush}"
-                StrokeThickness="1"
-                IsHitTestVisible="False" />
-          <Polyline Points="{Binding FpsHistoryPoints}"
-                    Stroke="{Binding GraphBrush}"
-                    StrokeThickness="1.5"
-                    StrokeLineJoin="Round"
-                    StrokeStartLineCap="Round"
-                    StrokeEndLineCap="Round"
-                    SnapsToDevicePixels="True"
-                    IsHitTestVisible="False"
-                    Tag="Graph" />
-        </Grid>
+              Tag="el:Chart">
+        <Viewbox Stretch="Fill">
+          <Grid Width="78" Height="32">
+            <Line X1="0"
+                  Y1="16"
+                  X2="78"
+                  Y2="16"
+                  Stroke="{Binding Chart.BackgroundBrush}"
+                  StrokeThickness="1"
+                  IsHitTestVisible="False" />
+            <Polyline Points="{Binding FpsHistoryPoints}"
+                      Stroke="{Binding Chart.Foreground}"
+                      StrokeThickness="1.5"
+                      StrokeLineJoin="Round"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round"
+                      SnapsToDevicePixels="True"
+                      IsHitTestVisible="False" />
+          </Grid>
+        </Viewbox>
       </Border>
 
       <StackPanel Grid.Column="3"
@@ -784,180 +788,197 @@
                   HorizontalAlignment="Right"
                   VerticalAlignment="Bottom"
                   Margin="0,0,0,4"
-                  Background="Transparent"
-                  Tag="Text">
-        <StackPanel>
+                  Background="Transparent">
+        <StackPanel Visibility="{Binding AverageVisibility}">
           <TextBlock Text="AVG"
-                     FontFamily="{Binding FontFamily}"
-                     FontSize="{Binding HeroSecondaryLabelFontSize}"
-                     FontWeight="{Binding FontWeight}"
-                     FontStyle="{Binding FontStyle}"
-                     TextDecorations="{Binding TextDecorations}"
-                     Foreground="{Binding HeadingBrush}"
-                     HorizontalAlignment="Right" />
+                     FontFamily="{Binding LabelElement.FontFamily}"
+                     FontSize="{Binding LabelElement.FontSize}"
+                     FontWeight="{Binding LabelElement.FontWeight}"
+                     FontStyle="{Binding LabelElement.FontStyle}"
+                     TextDecorations="{Binding LabelElement.TextDecorations}"
+                     Foreground="{Binding LabelElement.Foreground}"
+                     HorizontalAlignment="Right"
+                     Tag="el:Label" />
           <TextBlock Text="{Binding AverageText}"
-                     FontFamily="{Binding FontFamily}"
-                     FontSize="{Binding HeroSecondaryValueFontSize}"
-                     FontWeight="{Binding FontWeight}"
-                     FontStyle="{Binding FontStyle}"
-                     TextDecorations="{Binding TextDecorations}"
-                     Foreground="{Binding ValueBrush}"
-                     HorizontalAlignment="Right" />
+                     FontFamily="{Binding Value.FontFamily}"
+                     FontSize="{Binding Value.FontSize}"
+                     FontWeight="{Binding Value.FontWeight}"
+                     FontStyle="{Binding Value.FontStyle}"
+                     TextDecorations="{Binding Value.TextDecorations}"
+                     Foreground="{Binding Value.Foreground}"
+                     HorizontalAlignment="Right"
+                     Tag="el:Value" />
         </StackPanel>
-        <StackPanel Margin="18,0,0,0">
+        <StackPanel Margin="18,0,0,0"
+                    Visibility="{Binding LowVisibility}">
           <TextBlock Text="1% LOW"
-                     FontFamily="{Binding FontFamily}"
-                     FontSize="{Binding HeroSecondaryLabelFontSize}"
-                     FontWeight="{Binding FontWeight}"
-                     FontStyle="{Binding FontStyle}"
-                     TextDecorations="{Binding TextDecorations}"
-                     Foreground="{Binding HeadingBrush}"
-                     HorizontalAlignment="Right" />
+                     FontFamily="{Binding LabelElement.FontFamily}"
+                     FontSize="{Binding LabelElement.FontSize}"
+                     FontWeight="{Binding LabelElement.FontWeight}"
+                     FontStyle="{Binding LabelElement.FontStyle}"
+                     TextDecorations="{Binding LabelElement.TextDecorations}"
+                     Foreground="{Binding LabelElement.Foreground}"
+                     HorizontalAlignment="Right"
+                     Tag="el:Label" />
           <TextBlock Text="{Binding LowText}"
-                     FontFamily="{Binding FontFamily}"
-                     FontSize="{Binding HeroSecondaryValueFontSize}"
-                     FontWeight="{Binding FontWeight}"
-                     FontStyle="{Binding FontStyle}"
-                     TextDecorations="{Binding TextDecorations}"
-                     Foreground="{Binding ValueBrush}"
-                     HorizontalAlignment="Right" />
+                     FontFamily="{Binding Value.FontFamily}"
+                     FontSize="{Binding Value.FontSize}"
+                     FontWeight="{Binding Value.FontWeight}"
+                     FontStyle="{Binding Value.FontStyle}"
+                     TextDecorations="{Binding Value.TextDecorations}"
+                     Foreground="{Binding Value.Foreground}"
+                     HorizontalAlignment="Right"
+                     Tag="el:Value" />
         </StackPanel>
       </StackPanel>
     </Grid>
   </DataTemplate>
 
   <DataTemplate x:Key="OverlayBarRowTemplate">
-    <Grid Margin="{Binding ItemMargin}">
+    <Grid Margin="{Binding ItemMargin}"
+          Visibility="{Binding ItemVisibility}">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="Auto" SharedSizeGroup="OverlayLabel" />
         <ColumnDefinition Width="*" />
-        <ColumnDefinition Width="Auto" />
+        <!-- Sharing the value column width makes every bar the same length as
+             the shortest one (the row with the widest value text). -->
+        <ColumnDefinition Width="Auto" SharedSizeGroup="OverlayValue" />
       </Grid.ColumnDefinitions>
 
       <StackPanel Grid.Column="0"
                   VerticalAlignment="Center"
-                  Margin="0,0,8,0"
-                  Tag="Heading">
+                  Margin="0,0,8,0">
         <TextBlock Text="{Binding RowLabel}"
-                   FontFamily="{Binding FontFamily}"
-                   FontSize="{Binding FontSize}"
-                   FontWeight="{Binding FontWeight}"
-                   FontStyle="{Binding FontStyle}"
-                   TextDecorations="{Binding TextDecorations}"
-                   Foreground="{Binding HeadingBrush}" />
+                   FontFamily="{Binding Heading.FontFamily}"
+                   FontSize="{Binding Heading.FontSize}"
+                   FontWeight="{Binding Heading.FontWeight}"
+                   FontStyle="{Binding Heading.FontStyle}"
+                   TextDecorations="{Binding Heading.TextDecorations}"
+                   Foreground="{Binding Heading.Foreground}"
+                   Tag="el:Heading" />
         <TextBlock Text="{Binding SubtitleText}"
                    Visibility="{Binding SubtitleVisibility}"
-                   FontFamily="{Binding FontFamily}"
-                   FontSize="{Binding SmallFontSize}"
-                   FontStyle="{Binding FontStyle}"
-                   TextDecorations="{Binding TextDecorations}"
-                   Foreground="{Binding HeadingBrush}"
-                   Opacity="0.75" />
+                   FontFamily="{Binding LabelElement.FontFamily}"
+                   FontSize="{Binding LabelElement.FontSize}"
+                   FontWeight="{Binding LabelElement.FontWeight}"
+                   FontStyle="{Binding LabelElement.FontStyle}"
+                   TextDecorations="{Binding LabelElement.TextDecorations}"
+                   Foreground="{Binding LabelElement.Foreground}"
+                   Tag="el:Label" />
       </StackPanel>
 
-      <ProgressBar Grid.Column="1"
-                   Style="{StaticResource OverlayBar}"
-                   Height="{Binding BarThickness}"
-                   Minimum="0"
-                   Maximum="100"
-                   MinWidth="64"
-                   Background="{Binding BarTrackBrush}"
-                   Foreground="{Binding BarBrush}"
-                   Value="{Binding BarValue, Mode=OneWay}"
-                   Margin="0,0,10,0"
-                   VerticalAlignment="Center"
-                   Tag="{Binding BarColorTarget}" />
+      <!-- Transparent padded wrapper makes the thin bar easy to click;
+           negative vertical margin keeps the row height unchanged. -->
+      <Border Grid.Column="1"
+              Background="Transparent"
+              Margin="0,-6,10,-6"
+              Padding="0,6"
+              Tag="el:Bar">
+        <ProgressBar Style="{StaticResource OverlayBar}"
+                     Height="{Binding Bar.Size}"
+                     Minimum="0"
+                     Maximum="100"
+                     MinWidth="64"
+                     Background="{Binding Bar.BackgroundBrush}"
+                     Foreground="{Binding Bar.Foreground}"
+                     Value="{Binding BarValue, Mode=OneWay}"
+                     VerticalAlignment="Center"
+                     IsHitTestVisible="False" />
+      </Border>
 
       <StackPanel Grid.Column="2"
                   Orientation="Horizontal"
                   HorizontalAlignment="Right"
                   VerticalAlignment="Center">
         <TextBlock Text="{Binding ValueText}"
-                   FontFamily="{Binding FontFamily}"
-                   FontSize="{Binding FontSize}"
-                   FontWeight="{Binding FontWeight}"
-                   FontStyle="{Binding FontStyle}"
-                   TextDecorations="{Binding TextDecorations}"
-                   Foreground="{Binding ValueBrush}"
-                   Tag="Text" />
+                   FontFamily="{Binding Value.FontFamily}"
+                   FontSize="{Binding Value.FontSize}"
+                   FontWeight="{Binding Value.FontWeight}"
+                   FontStyle="{Binding Value.FontStyle}"
+                   TextDecorations="{Binding Value.TextDecorations}"
+                   Foreground="{Binding Value.Foreground}"
+                   Tag="el:Value" />
         <TextBlock Text="·"
                    Visibility="{Binding SecondaryVisibility}"
-                   FontFamily="{Binding FontFamily}"
-                   FontSize="{Binding FontSize}"
-                   Foreground="{Binding HeadingBrush}"
-                   Margin="6,0" />
+                   FontFamily="{Binding Value.FontFamily}"
+                   FontSize="{Binding Value.FontSize}"
+                   Foreground="{Binding Value.Foreground}"
+                   Margin="6,0"
+                   Tag="el:Value" />
         <TextBlock Text="{Binding SecondaryText}"
                    Visibility="{Binding SecondaryVisibility}"
-                   FontFamily="{Binding FontFamily}"
-                   FontSize="{Binding FontSize}"
-                   FontWeight="{Binding FontWeight}"
-                   FontStyle="{Binding FontStyle}"
-                   TextDecorations="{Binding TextDecorations}"
-                   Foreground="{Binding SecondaryValueBrush}"
-                   Tag="Text" />
+                   FontFamily="{Binding Value.FontFamily}"
+                   FontSize="{Binding Value.FontSize}"
+                   FontWeight="{Binding Value.FontWeight}"
+                   FontStyle="{Binding Value.FontStyle}"
+                   TextDecorations="{Binding Value.TextDecorations}"
+                   Foreground="{Binding Value.SecondaryForeground}"
+                   Tag="el:Value" />
       </StackPanel>
     </Grid>
   </DataTemplate>
 
   <DataTemplate x:Key="OverlayTextRowTemplate">
-    <Grid Margin="{Binding ItemMargin}">
+    <Grid Margin="{Binding ItemMargin}"
+          Visibility="{Binding ItemVisibility}">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="Auto" SharedSizeGroup="OverlayLabel" />
         <ColumnDefinition Width="*" />
       </Grid.ColumnDefinitions>
       <TextBlock Grid.Column="0"
                  Text="{Binding RowLabel}"
-                 FontFamily="{Binding FontFamily}"
-                 FontSize="{Binding FontSize}"
-                 FontWeight="{Binding FontWeight}"
-                 FontStyle="{Binding FontStyle}"
-                 TextDecorations="{Binding TextDecorations}"
-                 Foreground="{Binding HeadingBrush}"
+                 FontFamily="{Binding Heading.FontFamily}"
+                 FontSize="{Binding Heading.FontSize}"
+                 FontWeight="{Binding Heading.FontWeight}"
+                 FontStyle="{Binding Heading.FontStyle}"
+                 TextDecorations="{Binding Heading.TextDecorations}"
+                 Foreground="{Binding Heading.Foreground}"
                  VerticalAlignment="Center"
-                 Tag="Heading" />
+                 Tag="el:Heading" />
       <TextBlock Grid.Column="1"
                  Text="{Binding ValueText}"
-                 FontFamily="{Binding FontFamily}"
-                 FontSize="{Binding FontSize}"
-                 FontWeight="{Binding FontWeight}"
-                 FontStyle="{Binding FontStyle}"
-                 TextDecorations="{Binding TextDecorations}"
-                 Foreground="{Binding ValueBrush}"
+                 FontFamily="{Binding Value.FontFamily}"
+                 FontSize="{Binding Value.FontSize}"
+                 FontWeight="{Binding Value.FontWeight}"
+                 FontStyle="{Binding Value.FontStyle}"
+                 TextDecorations="{Binding Value.TextDecorations}"
+                 Foreground="{Binding Value.Foreground}"
                  HorizontalAlignment="Right"
                  VerticalAlignment="Center"
                  Margin="12,0,0,0"
-                 Tag="Text" />
+                 Tag="el:Value" />
     </Grid>
   </DataTemplate>
 
   <DataTemplate x:Key="OverlayTargetRowTemplate">
-    <Grid Margin="{Binding ItemMargin}">
+    <Grid Margin="{Binding ItemMargin}"
+          Visibility="{Binding ItemVisibility}">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="Auto" SharedSizeGroup="OverlayLabel" />
         <ColumnDefinition Width="*" />
       </Grid.ColumnDefinitions>
       <TextBlock Grid.Column="0"
                  Text="{Binding RowLabel}"
-                 FontFamily="{Binding FontFamily}"
-                 FontSize="{Binding FontSize}"
-                 FontWeight="{Binding FontWeight}"
-                 FontStyle="{Binding FontStyle}"
-                 TextDecorations="{Binding TextDecorations}"
-                 Foreground="{Binding HeadingBrush}"
+                 FontFamily="{Binding Heading.FontFamily}"
+                 FontSize="{Binding Heading.FontSize}"
+                 FontWeight="{Binding Heading.FontWeight}"
+                 FontStyle="{Binding Heading.FontStyle}"
+                 TextDecorations="{Binding Heading.TextDecorations}"
+                 Foreground="{Binding Heading.Foreground}"
                  VerticalAlignment="Center"
                  Margin="0,0,8,0"
-                 Tag="Heading" />
+                 Tag="el:Heading" />
       <TextBlock Grid.Column="1"
                  Text="{Binding ValueText}"
-                 FontFamily="{Binding FontFamily}"
-                 FontSize="{Binding FontSize}"
-                 FontWeight="{Binding FontWeight}"
-                 FontStyle="{Binding FontStyle}"
-                 TextDecorations="{Binding TextDecorations}"
-                 Foreground="{Binding ValueBrush}"
+                 FontFamily="{Binding Value.FontFamily}"
+                 FontSize="{Binding Value.FontSize}"
+                 FontWeight="{Binding Value.FontWeight}"
+                 FontStyle="{Binding Value.FontStyle}"
+                 TextDecorations="{Binding Value.TextDecorations}"
+                 Foreground="{Binding Value.Foreground}"
                  HorizontalAlignment="Right"
                  VerticalAlignment="Center"
-                 Tag="Text" />
+                 Tag="el:Value" />
     </Grid>
   </DataTemplate>
 

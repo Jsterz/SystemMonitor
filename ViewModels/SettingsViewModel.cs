@@ -56,6 +56,8 @@ public sealed class SettingsViewModel : ObservableObject
   private OverlayColors _colors = new();
   private OverlayColorOption? _selectedColorOption;
   private OverlayItemOption? _selectedOverlayItem;
+  private OverlayElementRole? _selectedElementRole;
+  private bool _selectedElementBackgroundColor;
   private readonly OverlayViewModel _preview = new();
   private bool _loadingOverlayItems;
   private bool _suppressColorUpdates;
@@ -172,7 +174,8 @@ public sealed class SettingsViewModel : ObservableObject
       new("#0000FF"),
       new("#800080"),
       new("#FF00FF"),
-      ColorSwatch.Rainbow()
+      ColorSwatch.Rainbow(),
+      new("#00000000", "Transparent")
     };
 
     foreach (var option in ColorOptions)
@@ -210,6 +213,11 @@ public sealed class SettingsViewModel : ObservableObject
     if (_selectedOverlayItem is not null)
     {
       _selectedOverlayItem.IsSelected = true;
+      if (_selectedOverlayItem is { IsColorTarget: false } initialItem &&
+          initialItem.ElementRoles.Count > 0)
+      {
+        _selectedElementRole = initialItem.ElementRoles[0];
+      }
     }
 
     _preview.LoadSample();
@@ -252,11 +260,19 @@ public sealed class SettingsViewModel : ObservableObject
         SelectedColorOption = ColorOptions.FirstOrDefault(o => o.Target == target);
       }
 
+      _selectedElementRole = null;
+      _selectedElementBackgroundColor = false;
+      if (value is { IsColorTarget: false } selectedItem && selectedItem.ElementRoles.Count > 0)
+      {
+        _selectedElementRole = selectedItem.ElementRoles[0];
+      }
+
       OnPropertyChanged(nameof(SelectedItemHasText));
       OnPropertyChanged(nameof(SelectedItemIsBar));
       OnPropertyChanged(nameof(SelectedItemIsColor));
       OnPropertyChanged(nameof(SelectedItemBarThickness));
       OnPropertyChanged(nameof(SelectedItemBarThicknessText));
+      NotifyEditorChanged();
     }
   }
 
@@ -296,6 +312,453 @@ public sealed class SettingsViewModel : ObservableObject
     SelectedOverlayItem.BarThickness = SelectedOverlayItem.Definition.DefaultBarThickness;
     OnPropertyChanged(nameof(SelectedItemBarThickness));
     OnPropertyChanged(nameof(SelectedItemBarThicknessText));
+  }
+
+  /// <summary>The element currently being edited in the Customize card, if any.</summary>
+  public OverlayElementRole? SelectedElementRole => _selectedElementRole;
+
+  private OverlayItemOption? SelectedElementItem =>
+      SelectedOverlayItem is { IsColorTarget: false } option ? option : null;
+
+  private OverlayElementRole? ActiveElementRole =>
+      SelectedElementItem is { } option &&
+      _selectedElementRole is { } role &&
+      option.GetElement(role) is not null
+          ? role
+          : null;
+
+  private OverlayElementSettings? SelectedElementSettings =>
+      SelectedElementItem is { } option && ActiveElementRole is { } role
+          ? option.GetElement(role)
+          : null;
+
+  /// <summary>True while an overlay element (heading, label, value, chart or bar) is selected.</summary>
+  public bool IsElementSelection => ActiveElementRole is not null;
+
+  /// <summary>True while the global Background/Border/Warm/Hot colour is selected.</summary>
+  public bool IsColorTargetSelection => SelectedOverlayItem is { IsColorTarget: true };
+
+  public bool SelectedElementHasText =>
+      ActiveElementRole is OverlayElementRole.Heading or OverlayElementRole.Label or OverlayElementRole.Value;
+
+  public bool SelectedElementHasSize =>
+      ActiveElementRole is OverlayElementRole.Chart or OverlayElementRole.Bar;
+
+  /// <summary>Chart and bar elements have both a front and a background colour.</summary>
+  public bool SelectedElementHasBackgroundColor =>
+      ActiveElementRole is OverlayElementRole.Chart or OverlayElementRole.Bar;
+
+  /// <summary>True while the back (track/panel) colour slot is active for the selected element.</summary>
+  public bool SelectedElementBackColorActive =>
+      IsElementSelection && SelectedElementHasBackgroundColor && _selectedElementBackgroundColor;
+
+  /// <summary>True while the front (value/graph) colour slot is active for the selected element.</summary>
+  public bool SelectedElementFrontColorActive =>
+      IsElementSelection && !SelectedElementBackColorActive;
+
+  public string SelectedElementFrontColorLabel => ActiveElementRole switch
+  {
+    OverlayElementRole.Chart => "Front (graph)",
+    OverlayElementRole.Bar => "Front (value)",
+    _ => "Colour"
+  };
+
+  public string SelectedElementBackColorLabel =>
+      ActiveElementRole == OverlayElementRole.Chart ? "Back (chart)" : "Back (track)";
+
+  public string SelectedEditorTitle
+  {
+    get
+    {
+      if (ActiveElementRole is { } role && SelectedOverlayItem is { } item)
+      {
+        return $"{item.Label} ({role.ToString().ToLowerInvariant()})";
+      }
+
+      if (IsColorTargetSelection)
+      {
+        return SelectedColorOption?.Label ?? SelectedOverlayItem?.Label ?? "Colour";
+      }
+
+      return "Select an item";
+    }
+  }
+
+  public string SelectedEditorDescription
+  {
+    get
+    {
+      if (IsElementSelection)
+      {
+        return ActiveElementRole switch
+        {
+          OverlayElementRole.Chart => "Chart size, front/back colour and opacity. Choose Front or Back, then pick a swatch.",
+          OverlayElementRole.Bar => "Bar thickness, front/back colour and opacity. Choose Front or Back, then pick a swatch.",
+          _ => "Font, size, style, colour and opacity."
+        };
+      }
+
+      return IsColorTargetSelection
+          ? "Colour and opacity."
+          : "Click an element in the mockup to customise it.";
+    }
+  }
+
+  public string SelectedElementFontFamily
+  {
+    get => SelectedElementSettings?.FontFamily ?? OverlayItemCatalog.DefaultUiFont;
+    set
+    {
+      if (SelectedElementSettings is null || string.IsNullOrWhiteSpace(value))
+      {
+        return;
+      }
+
+      UpdateSelectedElement(element => element.FontFamily = value);
+    }
+  }
+
+  public int SelectedElementFontSize
+  {
+    get => SelectedElementSettings?.FontSize ?? OverlayItemCatalog.MinFontSize;
+    set
+    {
+      if (SelectedElementSettings is null)
+      {
+        return;
+      }
+
+      UpdateSelectedElement(element => element.FontSize = value);
+    }
+  }
+
+  public bool SelectedElementBold
+  {
+    get => SelectedElementSettings?.Bold ?? false;
+    set
+    {
+      if (SelectedElementSettings is null)
+      {
+        return;
+      }
+
+      UpdateSelectedElement(element => element.Bold = value);
+    }
+  }
+
+  public bool SelectedElementItalic
+  {
+    get => SelectedElementSettings?.Italic ?? false;
+    set
+    {
+      if (SelectedElementSettings is null)
+      {
+        return;
+      }
+
+      UpdateSelectedElement(element => element.Italic = value);
+    }
+  }
+
+  public bool SelectedElementUnderline
+  {
+    get => SelectedElementSettings?.Underline ?? false;
+    set
+    {
+      if (SelectedElementSettings is null)
+      {
+        return;
+      }
+
+      UpdateSelectedElement(element => element.Underline = value);
+    }
+  }
+
+  public int SelectedElementSizeMin => ActiveElementRole switch
+  {
+    OverlayElementRole.Chart => OverlayItemCatalog.MinChartHeight,
+    OverlayElementRole.Bar => OverlayItemCatalog.MinBarThickness,
+    _ => 0
+  };
+
+  public int SelectedElementSizeMax => ActiveElementRole switch
+  {
+    OverlayElementRole.Chart => OverlayItemCatalog.MaxChartHeight,
+    OverlayElementRole.Bar => OverlayItemCatalog.MaxBarThickness,
+    _ => 1
+  };
+
+  public string SelectedElementSizeLabel =>
+      ActiveElementRole == OverlayElementRole.Chart ? "Height" : "Thickness";
+
+  public int SelectedElementSize
+  {
+    get => SelectedElementSettings?.Size ?? 0;
+    set
+    {
+      if (SelectedElementSettings is null)
+      {
+        return;
+      }
+
+      UpdateSelectedElement(element => element.Size = value);
+    }
+  }
+
+  public string SelectedElementSizeText => $"{SelectedElementSize} px";
+
+  public string SelectedElementColorHex
+  {
+    get
+    {
+      if (SelectedElementItem is not { } option || ActiveElementRole is not { } role)
+      {
+        return string.Empty;
+      }
+
+      return ToRgbHex(EffectiveElementColorHex(option, role));
+    }
+  }
+
+  public Brush SelectedElementColorBrush =>
+      SelectedElementItem is { } option && ActiveElementRole is { } role
+          ? OverlayColors.CreateBrush(EffectiveElementColorHex(option, role))
+          : Brushes.Transparent;
+
+  /// <summary>Effective background colour hex (chart panel or bar track).</summary>
+  public string SelectedElementBackColorHex
+  {
+    get
+    {
+      if (SelectedElementItem is not { } option || ActiveElementRole is not { } role ||
+          !SelectedElementHasBackgroundColor)
+      {
+        return string.Empty;
+      }
+
+      return ToRgbHex(EffectiveElementBackgroundColorHex(option, role));
+    }
+  }
+
+  public Brush SelectedElementBackColorBrush =>
+      SelectedElementItem is { } option && ActiveElementRole is { } role &&
+      SelectedElementHasBackgroundColor
+          ? OverlayColors.CreateBrush(EffectiveElementBackgroundColorHex(option, role))
+          : Brushes.Transparent;
+
+  /// <summary>Brush of the colour slot current swatches/picker edits (front or back).</summary>
+  public Brush SelectedElementActiveColorBrush =>
+      SelectedElementBackColorActive ? SelectedElementBackColorBrush : SelectedElementColorBrush;
+
+  public int SelectedElementOpacityPercent
+  {
+    get => SelectedElementSettings?.OpacityPercent ?? 100;
+    set
+    {
+      if (SelectedElementSettings is null)
+      {
+        return;
+      }
+
+      UpdateSelectedElement(element => element.OpacityPercent = value);
+    }
+  }
+
+  public string SelectedElementOpacityText => $"{SelectedElementOpacityPercent}%";
+
+  /// <summary>
+  /// Opacity of the back colour (chart panel or bar track), independent of
+  /// the front/text opacity.
+  /// </summary>
+  public int SelectedElementBackOpacityPercent
+  {
+    get
+    {
+      var settings = SelectedElementSettings;
+      if (settings is null)
+      {
+        return 100;
+      }
+
+      return settings.BackgroundOpacityPercent < 0
+          ? settings.OpacityPercent
+          : settings.BackgroundOpacityPercent;
+    }
+    set
+    {
+      if (SelectedElementSettings is null)
+      {
+        return;
+      }
+
+      UpdateSelectedElement(element => element.BackgroundOpacityPercent = value);
+    }
+  }
+
+  public string SelectedElementBackOpacityText => $"{SelectedElementBackOpacityPercent}%";
+
+  /// <summary>Selects a specific element of an overlay item for editing.</summary>
+  public void SelectOverlayElement(string itemId, OverlayElementRole role)
+  {
+    var option = OverlayItems.FirstOrDefault(o => o.Id == itemId);
+    if (option is null || option.IsColorTarget || option.GetElement(role) is null)
+    {
+      return;
+    }
+
+    if (!ReferenceEquals(SelectedOverlayItem, option))
+    {
+      SelectedOverlayItem = option;
+    }
+
+    if (_selectedElementRole != role)
+    {
+      _selectedElementRole = role;
+      _selectedElementBackgroundColor = false;
+      NotifyEditorChanged();
+    }
+  }
+
+  /// <summary>Chooses whether swatches/picker edit the selected element's front or back colour.</summary>
+  public void SelectElementColorSlot(bool background)
+  {
+    if (!IsElementSelection)
+    {
+      return;
+    }
+
+    background = background && SelectedElementHasBackgroundColor;
+    if (_selectedElementBackgroundColor == background)
+    {
+      return;
+    }
+
+    _selectedElementBackgroundColor = background;
+    NotifyEditorChanged();
+  }
+
+  public void ResetSelectedElement()
+  {
+    if (SelectedElementItem is not { } item || ActiveElementRole is not { } role)
+    {
+      return;
+    }
+
+    // Keep the active front/back slot so Reset does not silently switch
+    // which colour the swatches and picker edit.
+    item.ResetElement(role);
+    NotifyEditorChanged();
+  }
+
+  private void UpdateSelectedElement(Action<OverlayElementSettings> update)
+  {
+    if (SelectedElementItem is not { } item || ActiveElementRole is not { } role)
+    {
+      return;
+    }
+
+    item.UpdateElement(role, update);
+    NotifyEditorChanged();
+  }
+
+  private static string ToRgbHex(string? hex)
+  {
+    if (OverlayColors.TryNormalizeHex(hex, out var normalized))
+    {
+      if (normalized.Length == 9 && normalized[1] == '0' && normalized[2] == '0')
+      {
+        return "Transparent";
+      }
+
+      return "#" + normalized[^6..];
+    }
+
+    return hex ?? string.Empty;
+  }
+
+  private string EffectiveElementColorHex(OverlayItemOption option, OverlayElementRole role)
+  {
+    var element = option.GetElement(role);
+    if (element is not null &&
+        !string.IsNullOrWhiteSpace(element.Color) &&
+        OverlayColors.TryNormalizeHex(element.Color, out var explicitHex))
+    {
+      return explicitHex;
+    }
+
+    var target = DefaultElementColorTarget(option.Id, role);
+    var colorOption = ColorOptions.FirstOrDefault(o => o.Target == target);
+    return colorOption?.Hex ?? OverlayColors.DefaultText;
+  }
+
+  private string EffectiveElementBackgroundColorHex(OverlayItemOption option, OverlayElementRole role)
+  {
+    var element = option.GetElement(role);
+    if (element is not null &&
+        !string.IsNullOrWhiteSpace(element.BackgroundColor) &&
+        OverlayColors.TryNormalizeHex(element.BackgroundColor, out var explicitHex))
+    {
+      return explicitHex;
+    }
+
+    var colorOption = ColorOptions.FirstOrDefault(o => o.Target == OverlayColorTarget.BarsAndGraph);
+    return colorOption?.Hex ?? OverlayColors.DefaultBarsAndGraph;
+  }
+
+  private static OverlayColorTarget DefaultElementColorTarget(string itemId, OverlayElementRole role) =>
+      role switch
+      {
+        OverlayElementRole.Heading when itemId == "fps" => OverlayColorTarget.Accent,
+        OverlayElementRole.Heading or OverlayElementRole.Label => OverlayColorTarget.Heading,
+        OverlayElementRole.Chart => OverlayColorTarget.Graph,
+        OverlayElementRole.Bar => itemId switch
+        {
+          "cpu" => OverlayColorTarget.CpuBar,
+          "gpu" or "gpu.vram" or "gpu2.usage" or "gpu2.vram" => OverlayColorTarget.GpuBar,
+          "ram" => OverlayColorTarget.RamBar,
+          _ => OverlayColorTarget.Text
+        },
+        _ => OverlayColorTarget.Text
+      };
+
+  private void NotifyEditorChanged()
+  {
+    OnPropertyChanged(nameof(SelectedElementRole));
+    OnPropertyChanged(nameof(IsElementSelection));
+    OnPropertyChanged(nameof(IsColorTargetSelection));
+    OnPropertyChanged(nameof(SelectedElementHasText));
+    OnPropertyChanged(nameof(SelectedElementHasSize));
+    OnPropertyChanged(nameof(SelectedElementHasBackgroundColor));
+    OnPropertyChanged(nameof(SelectedElementBackColorActive));
+    OnPropertyChanged(nameof(SelectedElementFrontColorActive));
+    OnPropertyChanged(nameof(SelectedElementFrontColorLabel));
+    OnPropertyChanged(nameof(SelectedElementBackColorLabel));
+    OnPropertyChanged(nameof(SelectedEditorTitle));
+    OnPropertyChanged(nameof(SelectedEditorDescription));
+    OnPropertyChanged(nameof(SelectedElementFontFamily));
+    OnPropertyChanged(nameof(SelectedElementFontSize));
+    OnPropertyChanged(nameof(SelectedElementBold));
+    OnPropertyChanged(nameof(SelectedElementItalic));
+    OnPropertyChanged(nameof(SelectedElementUnderline));
+    OnPropertyChanged(nameof(SelectedElementSizeMin));
+    OnPropertyChanged(nameof(SelectedElementSizeMax));
+    OnPropertyChanged(nameof(SelectedElementSizeLabel));
+    OnPropertyChanged(nameof(SelectedElementSize));
+    OnPropertyChanged(nameof(SelectedElementSizeText));
+    OnPropertyChanged(nameof(SelectedElementColorHex));
+    OnPropertyChanged(nameof(SelectedElementColorBrush));
+    OnPropertyChanged(nameof(SelectedElementBackColorHex));
+    OnPropertyChanged(nameof(SelectedElementBackColorBrush));
+    OnPropertyChanged(nameof(SelectedElementActiveColorBrush));
+    OnPropertyChanged(nameof(SelectedElementOpacityPercent));
+    OnPropertyChanged(nameof(SelectedElementOpacityText));
+    OnPropertyChanged(nameof(SelectedElementBackOpacityPercent));
+    OnPropertyChanged(nameof(SelectedElementBackOpacityText));
+    OnPropertyChanged(nameof(SelectedColorLabel));
+    OnPropertyChanged(nameof(SelectedColorBrush));
+    OnPropertyChanged(nameof(SelectedColorDisplayHex));
+    OnPropertyChanged(nameof(SelectedColorAlphaPercent));
+    OnPropertyChanged(nameof(SelectedColorAlphaText));
   }
 
   /// <summary>
@@ -378,6 +841,7 @@ public sealed class SettingsViewModel : ObservableObject
     // ResetStyle suppresses its own Changed event, so refresh once here.
     SelectedOverlayItem.ResetStyle();
     SyncPreview();
+    NotifyEditorChanged();
     RaiseSettingsChanged(SettingsChangeArea.Appearance);
   }
 
@@ -427,6 +891,7 @@ public sealed class SettingsViewModel : ObservableObject
 
       var selected = OverlayItems.FirstOrDefault(o => o.Enabled) ?? OverlayItems.FirstOrDefault();
       SelectedOverlayItem = selected;
+      EnsureSelectedElementRole();
     }
     finally
     {
@@ -434,6 +899,28 @@ public sealed class SettingsViewModel : ObservableObject
     }
 
     SyncPreview();
+    NotifyEditorChanged();
+  }
+
+  /// <summary>
+  /// Keeps a valid element role selected when the selected item did not
+  /// change (so the <see cref="SelectedOverlayItem"/> setter early-returned).
+  /// </summary>
+  private void EnsureSelectedElementRole()
+  {
+    _selectedElementBackgroundColor = false;
+
+    if (SelectedOverlayItem is { IsColorTarget: false } item)
+    {
+      if (_selectedElementRole is not { } role || item.GetElement(role) is null)
+      {
+        _selectedElementRole = item.ElementRoles.Count > 0 ? item.ElementRoles[0] : null;
+      }
+    }
+    else
+    {
+      _selectedElementRole = null;
+    }
   }
 
   /// <summary>Rearranges the collection in place to match the saved order.</summary>
@@ -472,6 +959,7 @@ public sealed class SettingsViewModel : ObservableObject
 
       ApplyOverlayItemOrder(OverlayItemCatalog.Definitions.Select(d => d.Id).ToList());
       SelectedOverlayItem = OverlayItems.FirstOrDefault(o => o.Enabled) ?? OverlayItems.FirstOrDefault();
+      EnsureSelectedElementRole();
     }
     finally
     {
@@ -479,6 +967,7 @@ public sealed class SettingsViewModel : ObservableObject
     }
 
     SyncPreview();
+    NotifyEditorChanged();
   }
 
   public bool IsElevated { get; }
@@ -953,10 +1442,49 @@ public sealed class SettingsViewModel : ObservableObject
   public void SelectColor(OverlayColorTarget target)
   {
     SelectedColorOption = ColorOptions.FirstOrDefault(o => o.Target == target);
+
+    var targetOption = OverlayItems.FirstOrDefault(o =>
+        o.IsColorTarget && o.ColorTarget == target);
+    if (targetOption is not null)
+    {
+      if (!ReferenceEquals(SelectedOverlayItem, targetOption))
+      {
+        SelectedOverlayItem = targetOption;
+      }
+      else
+      {
+        _selectedElementRole = null;
+        _selectedElementBackgroundColor = false;
+        NotifyEditorChanged();
+      }
+    }
   }
 
   public void SetSelectedColor(string hex)
   {
+    if (IsElementSelection)
+    {
+      if (SelectedElementItem is not { } item || ActiveElementRole is not { } role ||
+          !OverlayColors.TryNormalizeHex(hex, out var elementNormalized))
+      {
+        return;
+      }
+
+      // Keep the swatch's alpha so the Transparent swatch sets an alpha-zero
+      // override; ordinary six-digit swatches remain opaque.
+      if (SelectedElementBackColorActive)
+      {
+        item.UpdateElement(role, element => element.BackgroundColor = elementNormalized);
+      }
+      else
+      {
+        item.UpdateElement(role, element => element.Color = elementNormalized);
+      }
+
+      NotifyEditorChanged();
+      return;
+    }
+
     if (SelectedColorOption is null ||
         !OverlayColors.TryNormalizeHex(hex, out var normalized))
     {

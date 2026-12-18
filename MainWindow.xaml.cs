@@ -26,12 +26,11 @@ public partial class MainWindow : Window
 
   private bool _initialSizeApplied;
 
-  // Maximize correction: the proposed rect from WM_WINDOWPOSCHANGING is the
-  // best hint for which monitor a maximize is heading to, and a bounded
-  // post-maximize pass repairs any DPI-driven oversize.
+  // Snap/move target rect from WM_WINDOWPOSCHANGING: during a cross-monitor
+  // snap/move, WM_GETMINMAXINFO can arrive while the window still reports
+  // its old monitor, so this proposal picks the right monitor to maximize on.
   private NativeMethods.RECT _pendingWindowPos;
   private bool _hasPendingWindowPos;
-  private int _maximizeCorrectionAttempts;
 
   // Overlay item drag-reorder state.
   private Point _overlayItemDragStart;
@@ -75,15 +74,6 @@ public partial class MainWindow : Window
     _viewModel.SettingsChanged += OnSettingsChanged;
 
     SizeChanged += OnSizeChanged;
-    DpiChanged += (_, _) =>
-    {
-      if (WindowState == WindowState.Maximized)
-      {
-        Dispatcher.BeginInvoke(
-            new Action(() => CorrectMaximizedBounds(new WindowInteropHelper(this).Handle)),
-            DispatcherPriority.Loaded);
-      }
-    };
     Loaded += OnLoadedForInitialSizing;
     UpdateCardLayout();
   }
@@ -381,23 +371,16 @@ public partial class MainWindow : Window
     {
       ApplyMaximizedBounds(hwnd, lParam);
     }
-    else if (msg == NativeMethods.WM_SIZE && wParam.ToInt32() == NativeMethods.SIZE_MAXIMIZED)
-    {
-      // Let the maximize settle, then repair it if the window still does not
-      // sit exactly on one monitor (mixed-DPI layouts can oversize it).
-      Dispatcher.BeginInvoke(
-          new Action(() => CorrectMaximizedBounds(hwnd)),
-          DispatcherPriority.Loaded);
-    }
 
     return IntPtr.Zero;
   }
 
   /// <summary>
   /// Constrains maximize to the single monitor the window is heading to.
-  /// The message is left unhandled on purpose: WPF's own WM_GETMINMAXINFO
-  /// handling also applies the window's MinWidth/MinHeight track size, and
-  /// the post-maximize correction repairs any DPI oversize afterwards.
+  /// Only the maximize geometry is adjusted here; the window is never
+  /// repositioned with SetWindowPos afterwards because doing that to a
+  /// maximized window breaks the OS drag-to-restore gesture (notably on
+  /// secondary monitors), leaving the window stuck maximized.
   /// </summary>
   private void ApplyMaximizedBounds(IntPtr hwnd, IntPtr lParam)
   {
@@ -437,70 +420,6 @@ public partial class MainWindow : Window
     mmi.ptMaxSize.X = width;
     mmi.ptMaxSize.Y = height;
     Marshal.StructureToPtr(mmi, lParam, true);
-  }
-
-  /// <summary>
-  /// If a maximized window's client area does not exactly cover its monitor's
-  /// work area, moves/resizes the outer window so it does. Bounded to two
-  /// attempts so a window manager that keeps fighting cannot loop.
-  /// </summary>
-  private void CorrectMaximizedBounds(IntPtr hwnd)
-  {
-    if (WindowState != WindowState.Maximized || _maximizeCorrectionAttempts >= 2)
-    {
-      return;
-    }
-
-    if (hwnd == IntPtr.Zero ||
-        !NativeMethods.GetWindowRect(hwnd, out var window) ||
-        !NativeMethods.GetClientRect(hwnd, out var client))
-    {
-      return;
-    }
-
-    var origin = new NativeMethods.POINT { X = 0, Y = 0 };
-    if (!NativeMethods.ClientToScreen(hwnd, ref origin))
-    {
-      return;
-    }
-
-    var monitor = NativeMethods.MonitorFromPoint(origin, NativeMethods.MONITOR_DEFAULTTONEAREST);
-    if (monitor == IntPtr.Zero)
-    {
-      return;
-    }
-
-    var info = new NativeMethods.MONITORINFO
-    {
-      cbSize = Marshal.SizeOf<NativeMethods.MONITORINFO>()
-    };
-
-    if (!NativeMethods.GetMonitorInfo(monitor, ref info))
-    {
-      return;
-    }
-
-    var (x, y, width, height) = MaximizedBounds.Correct(window, client, origin, info.rcWork);
-
-    if (x == window.Left && y == window.Top &&
-        width == window.Right - window.Left &&
-        height == window.Bottom - window.Top)
-    {
-      _maximizeCorrectionAttempts = 0;
-      return;
-    }
-
-    _maximizeCorrectionAttempts++;
-    NativeMethods.SetWindowPos(
-        hwnd,
-        IntPtr.Zero,
-        x,
-        y,
-        width,
-        height,
-        NativeMethods.SWP_NOACTIVATE
-        | NativeMethods.SWP_NOOWNERZORDER
-        | NativeMethods.SWP_NOZORDER);
   }
 
   private void FitToWorkArea()
@@ -775,11 +694,6 @@ public partial class MainWindow : Window
       return;
     }
 
-    if (WindowState != WindowState.Maximized)
-    {
-      _maximizeCorrectionAttempts = 0;
-    }
-
     UpdateCardLayout();
   }
 
@@ -864,6 +778,28 @@ public partial class MainWindow : Window
 
   private void OpenColorPicker()
   {
+    if (_viewModel.IsElementSelection)
+    {
+      var elementColor = _viewModel.SelectedElementActiveColorBrush is SolidColorBrush elementBrush
+          ? elementBrush.Color
+          : Colors.White;
+
+      using var elementDialog = new Forms.ColorDialog
+      {
+        FullOpen = true,
+        AnyColor = true,
+        Color = DrawingColor.FromArgb(elementColor.R, elementColor.G, elementColor.B)
+      };
+
+      if (elementDialog.ShowDialog() == Forms.DialogResult.OK)
+      {
+        _viewModel.SetSelectedColor(
+            $"#{elementDialog.Color.R:X2}{elementDialog.Color.G:X2}{elementDialog.Color.B:X2}");
+      }
+
+      return;
+    }
+
     var option = _viewModel.SelectedColorOption;
     if (option is null)
     {
@@ -887,6 +823,23 @@ public partial class MainWindow : Window
     }
   }
 
+  private void ElementColorSlot_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+  {
+    if (sender is not FrameworkElement { Tag: string tag })
+    {
+      return;
+    }
+
+    _viewModel.SelectElementColorSlot(string.Equals(tag, "Back", StringComparison.OrdinalIgnoreCase));
+
+    // The slot card hosts its own opacity slider; let the Slider receive
+    // presses/drags inside it instead of swallowing the preview event.
+    if (FindAncestor<Slider>(e.OriginalSource as DependencyObject) is null)
+    {
+      e.Handled = true;
+    }
+  }
+
   private void ResetSelectedColor_Click(object sender, RoutedEventArgs e) => _viewModel.ResetSelectedColor();
 
   private void ResetSelectedItemStyle_Click(object sender, RoutedEventArgs e) =>
@@ -894,6 +847,9 @@ public partial class MainWindow : Window
 
   private void ResetSelectedItemBar_Click(object sender, RoutedEventArgs e) =>
       _viewModel.ResetSelectedItemBar();
+
+  private void ResetSelectedElement_Click(object sender, RoutedEventArgs e) =>
+      _viewModel.ResetSelectedElement();
 
   private void OverlayItemsList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
   {
@@ -1026,9 +982,9 @@ public partial class MainWindow : Window
 
   private void PreviewOverlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
   {
-    // Clicking a colour region in the live mockup selects that colour for
-    // editing; the shared overlay item templates tag each element with its
-    // OverlayColorTarget name.
+    // Clicking an individual element in the live mockup (heading, label,
+    // value, chart, bar) selects that element for editing. Clicking the
+    // background/border still selects the matching global colour target.
     if (e.OriginalSource is not DependencyObject source)
     {
       return;
@@ -1036,16 +992,30 @@ public partial class MainWindow : Window
 
     for (var current = source; current is not null; current = VisualTreeHelper.GetParent(current))
     {
-      if (current is FrameworkElement { Tag: string tag } &&
-          Enum.TryParse<OverlayColorTarget>(tag, out var target))
+      if (current is FrameworkElement element && element.Tag is string tag)
       {
-        _viewModel.SelectColor(target);
-        e.Handled = true;
+        if (tag.StartsWith("el:", StringComparison.Ordinal) &&
+            Enum.TryParse<OverlayElementRole>(tag[3..], ignoreCase: true, out var role) &&
+            element.DataContext is OverlayItemViewModel owner)
+        {
+          _viewModel.SelectOverlayElement(owner.Id, role);
+          e.Handled = true;
+          return;
+        }
+
+        if (Enum.TryParse<OverlayColorTarget>(tag, out var target))
+        {
+          _viewModel.SelectColor(target);
+          e.Handled = true;
+          return;
+        }
       }
 
       if (current is FrameworkElement { DataContext: OverlayItemViewModel item })
       {
-        _viewModel.SelectedOverlayItem = _viewModel.OverlayItems.FirstOrDefault(option => option.Id == item.Id);
+        _viewModel.SelectedOverlayItem =
+            _viewModel.OverlayItems.FirstOrDefault(option => option.Id == item.Id);
+        break;
       }
     }
   }
