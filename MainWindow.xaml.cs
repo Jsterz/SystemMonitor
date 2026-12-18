@@ -9,8 +9,6 @@ using System.Windows.Threading;
 using SystemMonitor.Interop;
 using SystemMonitor.Models;
 using SystemMonitor.ViewModels;
-using DrawingColor = System.Drawing.Color;
-using Forms = System.Windows.Forms;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 using SolidColorBrush = System.Windows.Media.SolidColorBrush;
 
@@ -31,6 +29,19 @@ public partial class MainWindow : Window
   // its old monitor, so this proposal picks the right monitor to maximize on.
   private NativeMethods.RECT _pendingWindowPos;
   private bool _hasPendingWindowPos;
+
+  // The work area can be smaller than the full target monitor even when the
+  // encoded MINMAXINFO request makes Windows land on the full target size
+  // (e.g. a taskbar on a larger secondary monitor). The correction is applied
+  // to the maximizing WINDOWPOS proposal and only when it matches the
+  // expected full-monitor rect, so normal moves and restores are untouched.
+  private bool _hasMaximizeSizeCorrection;
+  private int _expectedMaximizedX;
+  private int _expectedMaximizedY;
+  private int _expectedMaximizedWidth;
+  private int _expectedMaximizedHeight;
+  private int _maximizeCorrectionWidth;
+  private int _maximizeCorrectionHeight;
 
   // Overlay item drag-reorder state.
   private Point _overlayItemDragStart;
@@ -361,11 +372,28 @@ public partial class MainWindow : Window
         };
         _hasPendingWindowPos = true;
       }
+
+      if (_hasMaximizeSizeCorrection &&
+          (position.flags & NativeMethods.SWP_STATECHANGED) != 0 &&
+          position.x == _expectedMaximizedX &&
+          position.y == _expectedMaximizedY &&
+          position.cx == _expectedMaximizedWidth &&
+          position.cy == _expectedMaximizedHeight &&
+          (NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GWL_STYLE).ToInt64() &
+              NativeMethods.WS_MAXIMIZE) != 0)
+      {
+        position.cx += _maximizeCorrectionWidth;
+        position.cy += _maximizeCorrectionHeight;
+        position.flags &= ~NativeMethods.SWP_NOSIZE;
+        Marshal.StructureToPtr(position, lParam, false);
+        _hasMaximizeSizeCorrection = false;
+      }
     }
     else if (msg == NativeMethods.WM_WINDOWPOSCHANGED)
     {
       // The move is done: never let a stale proposal guide a later maximize.
       _hasPendingWindowPos = false;
+      _hasMaximizeSizeCorrection = false;
     }
     else if (msg == NativeMethods.WM_GETMINMAXINFO)
     {
@@ -413,13 +441,44 @@ public partial class MainWindow : Window
       return;
     }
 
-    var (x, y, width, height) = MaximizedBounds.Compute(info.rcMonitor, info.rcWork);
+    var primaryInfo = info;
+    var primary = NativeMethods.MonitorFromPoint(
+        new NativeMethods.POINT { X = 0, Y = 0 },
+        NativeMethods.MONITOR_DEFAULTTOPRIMARY);
+    if (primary != IntPtr.Zero)
+    {
+      var candidate = new NativeMethods.MONITORINFO
+      {
+        cbSize = Marshal.SizeOf<NativeMethods.MONITORINFO>()
+      };
+      if (NativeMethods.GetMonitorInfo(primary, ref candidate))
+      {
+        primaryInfo = candidate;
+      }
+    }
+
+    var bounds = MaximizedBounds.Compute(info.rcMonitor, info.rcWork, primaryInfo.rcMonitor);
     var mmi = Marshal.PtrToStructure<NativeMethods.MINMAXINFO>(lParam);
-    mmi.ptMaxPosition.X = x;
-    mmi.ptMaxPosition.Y = y;
-    mmi.ptMaxSize.X = width;
-    mmi.ptMaxSize.Y = height;
+    mmi.ptMaxPosition.X = bounds.X;
+    mmi.ptMaxPosition.Y = bounds.Y;
+    mmi.ptMaxSize.X = bounds.MaxWidth;
+    mmi.ptMaxSize.Y = bounds.MaxHeight;
     Marshal.StructureToPtr(mmi, lParam, true);
+
+    if (bounds.CorrectionWidth != 0 || bounds.CorrectionHeight != 0)
+    {
+      _hasMaximizeSizeCorrection = true;
+      _expectedMaximizedX = info.rcMonitor.Left + bounds.X;
+      _expectedMaximizedY = info.rcMonitor.Top + bounds.Y;
+      _expectedMaximizedWidth = info.rcMonitor.Right - info.rcMonitor.Left;
+      _expectedMaximizedHeight = info.rcMonitor.Bottom - info.rcMonitor.Top;
+      _maximizeCorrectionWidth = bounds.CorrectionWidth;
+      _maximizeCorrectionHeight = bounds.CorrectionHeight;
+    }
+    else
+    {
+      _hasMaximizeSizeCorrection = false;
+    }
   }
 
   private void FitToWorkArea()
@@ -460,28 +519,66 @@ public partial class MainWindow : Window
       UpdateStatusLayout(useTwoColumns);
     }
 
-    // The colour chip grid adapts continuously while the window resizes.
+    // The preview/editor split adapts continuously while the window resizes.
     UpdateCustomizeLayout();
   }
 
   private void UpdateCustomizeLayout()
   {
-    // The preview and editing panels live side by side in a single scaled row
-    // that is anchored to the left edge, above the colour selection.
-    Grid.SetRow(CustomizeSwatches, 1);
+    // Side by side once the card area can fit the real-size mockup and a
+    // usable editor beside it; otherwise stack the two cards vertically.
+    var available = CustomizeCards.ActualWidth > 0 && CustomizeCards.IsVisible
+        ? CustomizeCards.ActualWidth
+        : Math.Max(320, ActualWidth - 360);
+    var sideBySide = available >= 780;
 
-    // Small card: 6 compact columns lay the 12 colour chips out in 2 rows
-    // with wrapped (never truncated) labels. Larger card: 4 roomy columns.
-    var available = ColorsCard.ActualWidth > 0 && ColorsCard.IsVisible
-        ? ColorsCard.ActualWidth
-        : ContentHost.ActualWidth;
-    if (available <= 0)
+    if (sideBySide)
     {
-      available = Math.Max(320, ActualWidth - 252);
-    }
+      // Both columns size to content: the cards stay at their natural
+      // (mockup / editor) size instead of expanding to fill the sector.
+      CustomizePreviewColumn.Width = GridLength.Auto;
+      CustomizeEditingColumn.Width = GridLength.Auto;
+      CustomizePreviewRow.Height = GridLength.Auto;
+      CustomizeEditingRow.Height = new GridLength(0);
 
-    // Color chips removed; nothing to toggle.
+      Grid.SetRow(PreviewCard, 0);
+      Grid.SetColumn(PreviewCard, 0);
+      Grid.SetColumnSpan(PreviewCard, 1);
+      PreviewCard.Margin = new Thickness(0, 0, 8, 0);
+      PreviewCard.HorizontalAlignment = HorizontalAlignment.Left;
+      PreviewCard.VerticalAlignment = VerticalAlignment.Top;
+
+      Grid.SetRow(EditingCard, 0);
+      Grid.SetColumn(EditingCard, 1);
+      Grid.SetColumnSpan(EditingCard, 1);
+      EditingCard.Margin = new Thickness(8, 0, 0, 0);
+      EditingCard.HorizontalAlignment = HorizontalAlignment.Left;
+      EditingCard.VerticalAlignment = VerticalAlignment.Top;
+    }
+    else
+    {
+      CustomizePreviewColumn.Width = new GridLength(1, GridUnitType.Star);
+      CustomizeEditingColumn.Width = new GridLength(0);
+      CustomizePreviewRow.Height = GridLength.Auto;
+      CustomizeEditingRow.Height = GridLength.Auto;
+
+      Grid.SetRow(PreviewCard, 0);
+      Grid.SetColumn(PreviewCard, 0);
+      Grid.SetColumnSpan(PreviewCard, 2);
+      PreviewCard.Margin = new Thickness(0, 0, 0, 8);
+      PreviewCard.HorizontalAlignment = HorizontalAlignment.Left;
+      PreviewCard.VerticalAlignment = VerticalAlignment.Top;
+
+      Grid.SetRow(EditingCard, 1);
+      Grid.SetColumn(EditingCard, 0);
+      Grid.SetColumnSpan(EditingCard, 2);
+      EditingCard.Margin = new Thickness(0);
+      EditingCard.HorizontalAlignment = HorizontalAlignment.Left;
+      EditingCard.VerticalAlignment = VerticalAlignment.Top;
+    }
   }
+
+  private void CustomizeCards_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateCustomizeLayout();
 
   private void Nav_Checked(object sender, RoutedEventArgs e)
   {
@@ -627,7 +724,7 @@ public partial class MainWindow : Window
     if (page == ShellPage.Customize)
     {
       // The Customize page becomes measurable only once visible, so let
-      // its responsive chip grid pick the right row layout now.
+      // its responsive layout pick the right arrangement now.
       UpdateCustomizeLayout();
     }
     else if (page == ShellPage.Settings && !_initialSizeApplied)
@@ -745,98 +842,59 @@ public partial class MainWindow : Window
     }
   }
 
-  private void ColorHotspot_Click(object sender, MouseButtonEventArgs e)
+  private void GlobalColorSquare_Click(object sender, RoutedEventArgs e)
   {
-    if (sender is FrameworkElement { Tag: string tag } &&
-        Enum.TryParse<OverlayColorTarget>(tag, out var target))
-    {
-      _viewModel.SelectColor(target);
-      e.Handled = true;
-    }
-  }
-
-  private void Swatch_Click(object sender, RoutedEventArgs e)
-  {
-    if (sender is FrameworkElement { Tag: string hex })
-    {
-      _viewModel.SetSelectedColor(hex);
-    }
-    else
-    {
-      // The rainbow swatch has no hex value; it opens the colour picker.
-      OpenColorPicker();
-    }
-  }
-
-  private void ColorChip_Click(object sender, RoutedEventArgs e)
-  {
-    if (sender is FrameworkElement { Tag: OverlayColorTarget target })
-    {
-      _viewModel.SelectColor(target);
-    }
-  }
-
-  private void OpenColorPicker()
-  {
-    if (_viewModel.IsElementSelection)
-    {
-      var elementColor = _viewModel.SelectedElementActiveColorBrush is SolidColorBrush elementBrush
-          ? elementBrush.Color
-          : Colors.White;
-
-      using var elementDialog = new Forms.ColorDialog
-      {
-        FullOpen = true,
-        AnyColor = true,
-        Color = DrawingColor.FromArgb(elementColor.R, elementColor.G, elementColor.B)
-      };
-
-      if (elementDialog.ShowDialog() == Forms.DialogResult.OK)
-      {
-        _viewModel.SetSelectedColor(
-            $"#{elementDialog.Color.R:X2}{elementDialog.Color.G:X2}{elementDialog.Color.B:X2}");
-      }
-
-      return;
-    }
-
-    var option = _viewModel.SelectedColorOption;
-    if (option is null)
+    if (_viewModel.SelectedColorOption is not { } option)
     {
       return;
     }
 
-    var current = option.Brush is SolidColorBrush brush
-        ? brush.Color
-        : Colors.White;
-
-    using var dialog = new Forms.ColorDialog
-    {
-      FullOpen = true,
-      AnyColor = true,
-      Color = DrawingColor.FromArgb(current.R, current.G, current.B)
-    };
-
-    if (dialog.ShowDialog() == Forms.DialogResult.OK)
-    {
-      _viewModel.SetSelectedColor($"#{dialog.Color.R:X2}{dialog.Color.G:X2}{dialog.Color.B:X2}");
-    }
+    var originalHex = option.Hex;
+    OpenColorPicker(
+        originalHex,
+        hex => _viewModel.SetSelectedColor(hex),
+        () => _viewModel.SetSelectedColor(originalHex));
   }
 
-  private void ElementColorSlot_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+  private void ElementColorSquare_Click(object sender, RoutedEventArgs e)
   {
     if (sender is not FrameworkElement { Tag: string tag })
     {
       return;
     }
 
-    _viewModel.SelectElementColorSlot(string.Equals(tag, "Back", StringComparison.OrdinalIgnoreCase));
+    var background = string.Equals(tag, "Back", StringComparison.OrdinalIgnoreCase);
+    var brush = background
+        ? _viewModel.SelectedElementBackColorBrush
+        : _viewModel.SelectedElementColorBrush;
+    var initialHex = brush is SolidColorBrush solid
+        ? ToPickerHex(solid.Color)
+        : "#FFFFFF";
+    var previousOverride = _viewModel.SelectedElementColorOverride(background);
 
-    // The slot card hosts its own opacity slider; let the Slider receive
-    // presses/drags inside it instead of swallowing the preview event.
-    if (FindAncestor<Slider>(e.OriginalSource as DependencyObject) is null)
+    OpenColorPicker(
+        initialHex,
+        hex => _viewModel.SetSelectedElementColor(hex, background),
+        () => _viewModel.RestoreSelectedElementColor(previousOverride, background));
+  }
+
+  private static string ToPickerHex(Color color) =>
+      color.A == byte.MaxValue
+          ? $"#{color.R:X2}{color.G:X2}{color.B:X2}"
+          : $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}";
+
+  private void OpenColorPicker(string? initialHex, Action<string> apply, Action restore)
+  {
+    var picker = new ColorPickerWindow(initialHex, _viewModel.Swatches)
     {
-      e.Handled = true;
+      Owner = this
+    };
+
+    picker.ColorChanged += apply;
+
+    if (picker.ShowDialog() != true)
+    {
+      restore();
     }
   }
 

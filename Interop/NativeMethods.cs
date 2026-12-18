@@ -14,9 +14,14 @@ internal static class NativeMethods
   public const uint SWP_NOZORDER = 0x0004;
   public const uint SWP_NOACTIVATE = 0x0010;
   public const uint SWP_NOOWNERZORDER = 0x0200;
+  public const uint SWP_STATECHANGED = 0x8000;
+
+  public const int GWL_STYLE = -16;
+  public const int WS_MAXIMIZE = 0x01000000;
 
   public static readonly IntPtr HWND_TOPMOST = new(-1);
 
+  public const uint MONITOR_DEFAULTTOPRIMARY = 1;
   public const uint MONITOR_DEFAULTTONEAREST = 2;
   public const int MDT_EFFECTIVE_DPI = 0;
 

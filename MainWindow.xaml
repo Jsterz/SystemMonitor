@@ -31,44 +31,6 @@
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
 
-    <!-- Compact colour chip used by the Customize card. Labels wrap instead
-         of truncating so every item stays readable in the responsive grid. -->
-    <DataTemplate x:Key="ColorChipTemplate">
-      <Button Style="{StaticResource ColorChipButton}"
-              Padding="4,6"
-              Tag="{Binding Target}"
-              Click="ColorChip_Click"
-              ToolTip="{Binding Label}">
-        <StackPanel HorizontalAlignment="Stretch" VerticalAlignment="Center">
-          <Border Width="20"
-                  Height="20"
-                  CornerRadius="4"
-                  BorderBrush="{StaticResource BorderBrush}"
-                  BorderThickness="1"
-                  HorizontalAlignment="Center"
-                  Margin="0,0,0,5">
-            <Grid>
-              <Border Background="{StaticResource CheckerboardBrush}" CornerRadius="3" />
-              <Border Background="{Binding Brush}" CornerRadius="3" />
-            </Grid>
-          </Border>
-
-          <TextBlock Text="{Binding Label}"
-                     FontSize="11"
-                     LineHeight="14"
-                     TextAlignment="Center"
-                     TextWrapping="Wrap"
-                     Foreground="{StaticResource TextBrush}" />
-          <TextBlock Text="{Binding Note}"
-                     FontSize="9"
-                     LineHeight="12"
-                     TextAlignment="Center"
-                     TextWrapping="Wrap"
-                     Foreground="{StaticResource TextMutedBrush}" />
-        </StackPanel>
-      </Button>
-    </DataTemplate>
-
     <!-- One selectable overlay item in the Customize add/remove list -->
     <DataTemplate x:Key="OverlayItemListTemplate">
       <Grid ToolTip="{Binding Group}" Background="Transparent">
@@ -576,10 +538,16 @@
               <ColumnDefinition Width="260" />
               <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <!-- Overlay items: its own card so the checklist has room to
-               breathe and can be reordered by dragging. -->
+               breathe and can be reordered by dragging. Sized to content,
+               not stretched to fill the available height. -->
             <Border x:Name="OverlayItemsCard"
+                    Grid.Row="0"
                     Grid.Column="0"
+                    VerticalAlignment="Top"
                   Style="{StaticResource Card}"
                   Margin="0,0,0,8"
                   Padding="16">
@@ -592,8 +560,7 @@
               <ListBox x:Name="OverlayItemsList"
                        ItemsSource="{Binding OverlayItems}"
                        SelectedItem="{Binding SelectedOverlayItem, Mode=TwoWay}"
-                       MinHeight="200"
-                       VerticalAlignment="Stretch"
+                       VerticalAlignment="Top"
                        AllowDrop="True"
                        ScrollViewer.VerticalScrollBarVisibility="Auto"
                        ItemTemplate="{StaticResource OverlayItemListTemplate}"
@@ -611,75 +578,79 @@
             </StackPanel>
           </Border>
 
-          <Border x:Name="ColorsCard"
-                  Grid.Column="1"
-                  Style="{StaticResource Card}"
-                  Margin="8,0,0,8"
-                  Padding="16">
-            <StackPanel>
-              <TextBlock Text="Customize" Style="{StaticResource SectionTitle}" />
+          <Grid x:Name="CustomizeCards"
+                Grid.Row="0"
+                Grid.Column="1"
+                VerticalAlignment="Top"
+                Margin="8,0,0,8"
+                SizeChanged="CustomizeCards_SizeChanged">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition x:Name="CustomizePreviewColumn" Width="Auto" />
+              <ColumnDefinition x:Name="CustomizeEditingColumn" Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition x:Name="CustomizePreviewRow" Height="Auto" />
+              <RowDefinition x:Name="CustomizeEditingRow" Height="0" />
+            </Grid.RowDefinitions>
 
-              <Grid x:Name="CustomizeLayout">
+            <!-- Mockup card: keeps the overlay's own design size (min 300px
+                 wide, auto-sized to its enabled items) rather than stretching
+                 to the card, so it matches the live overlay 1:1. -->
+            <Border x:Name="PreviewCard"
+                    Grid.Row="0"
+                    Grid.Column="0"
+                    Style="{StaticResource Card}"
+                    Padding="16">
+              <StackPanel>
+                <TextBlock Text="Preview"
+                           Style="{StaticResource SectionTitle}"
+                           Margin="0,0,0,4" />
+                <TextBlock Text="Click an element in the mockup to select it for editing."
+                           Style="{StaticResource MutedText}"
+                           FontSize="10"
+                           Margin="0,0,0,12" />
+
+                <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled">
+                  <Border x:Name="CustomizePreview"
+                          MinWidth="300"
+                          HorizontalAlignment="Left"
+                          VerticalAlignment="Top"
+                          Background="{Binding PreviewBackgroundBrush}"
+                          BorderBrush="{Binding PreviewBorderBrush}"
+                          BorderThickness="{Binding PreviewBorderThickness}"
+                          CornerRadius="12"
+                          Padding="14,12,14,10"
+                          Cursor="Hand"
+                          Tag="Background"
+                          PreviewMouseLeftButtonDown="PreviewOverlay_MouseLeftButtonDown">
+                    <ItemsControl ItemsSource="{Binding PreviewItems}"
+                                  ItemTemplate="{StaticResource OverlayItemPresenterTemplate}"
+                                  Grid.IsSharedSizeScope="True"
+                                  Focusable="False" />
+                  </Border>
+                </ScrollViewer>
+              </StackPanel>
+            </Border>
+
+            <Border x:Name="EditingCard"
+                    Grid.Row="0"
+                    Grid.Column="1"
+                    Style="{StaticResource Card}"
+                    Padding="16">
+              <Grid>
                 <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*" />
-                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="*" MaxWidth="520" />
                 </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                  <RowDefinition Height="Auto" />
-                  <RowDefinition Height="Auto" />
-                  <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
-                <Viewbox x:Name="CustomizePreviewHost"
-                         Grid.Row="0"
-                         Grid.Column="0"
-                         Grid.ColumnSpan="2"
-                         Stretch="Uniform"
-                         StretchDirection="DownOnly"
-                         HorizontalAlignment="Center"
-                         VerticalAlignment="Top">
-                  <!-- Preview and editor share one scaled row so they stay the
-                       same size and sit together, centred above the swatches
-                       whenever the card has room to spare. -->
-                  <Grid>
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="Auto" />
-                      <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <!-- Live mockup: renders the enabled overlay items with
-                         their configured fonts, styles and colours exactly as
-                         the overlay window does. -->
-                    <Border x:Name="CustomizePreview"
-                            Grid.Column="0"
-                            MinWidth="300"
-                            Margin="0,0,16,0"
-                            Background="{Binding PreviewBackgroundBrush}"
-                            BorderBrush="{Binding PreviewBorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="12"
-                            Padding="14,12,14,10"
-                            Cursor="Hand"
-                            Tag="Background"
-                            PreviewMouseLeftButtonDown="PreviewOverlay_MouseLeftButtonDown">
-                      <ItemsControl ItemsSource="{Binding PreviewItems}"
-                                    ItemTemplate="{StaticResource OverlayItemPresenterTemplate}"
-                                    Grid.IsSharedSizeScope="True"
-Focusable="False" />
-                    </Border>
-
-                    <Border x:Name="CustomizeEditing"
-                            Grid.Column="1"
-                            Width="330"
-                            MinHeight="{Binding ActualHeight, ElementName=CustomizePreview}"
-                            Background="{StaticResource Surface2Brush}"
-                            BorderBrush="{StaticResource BorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="10"
-                            Padding="12"
-                            HorizontalAlignment="Left"
-                            VerticalAlignment="Top">
-                      <StackPanel>
+                <StackPanel Grid.Column="0">
+                  <TextBlock Text="Customize"
+                             Style="{StaticResource SectionTitle}"
+                             Margin="0,0,0,4" />
+                  <TextBlock Text="Click a colour square to choose a colour."
+                             Style="{StaticResource MutedText}"
+                             FontSize="10"
+                             Margin="0,0,0,12" />
+                  <StackPanel>
                         <TextBlock Text="{Binding SelectedEditorTitle}"
                                    Style="{StaticResource SubsectionTitle}"
                                    TextWrapping="Wrap"
@@ -781,25 +752,7 @@ Focusable="False" />
                         <!-- Element colour and opacity: heading, label, value, chart or bar -->
                         <StackPanel Visibility="{Binding IsElementSelection, Converter={StaticResource BoolToVis}}">
                           <!-- Front colour: text colour, bar value fill or graph line. -->
-                          <Border Cursor="Hand"
-                                  BorderThickness="1"
-                                  CornerRadius="7"
-                                  Padding="6"
-                                  Margin="0,0,0,6"
-                                  Tag="Front"
-                                  PreviewMouseLeftButtonDown="ElementColorSlot_MouseLeftButtonDown"
-                                  ToolTip="Select the front colour, then pick a swatch or use the rainbow picker.">
-                            <Border.Style>
-                              <Style TargetType="Border">
-                                <Setter Property="Background" Value="Transparent" />
-                                <Setter Property="BorderBrush" Value="Transparent" />
-                                <Style.Triggers>
-                                  <DataTrigger Binding="{Binding SelectedElementFrontColorActive}" Value="True">
-                                    <Setter Property="BorderBrush" Value="{StaticResource TextBrush}" />
-                                  </DataTrigger>
-                                </Style.Triggers>
-                              </Style>
-                            </Border.Style>
+                          <Border Margin="0,0,0,10">
                             <Grid>
                               <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
@@ -810,18 +763,14 @@ Focusable="False" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                               </Grid.ColumnDefinitions>
-                              <Border Grid.Column="0"
-                                      Width="34"
-                                      Height="34"
-                                      CornerRadius="6"
-                                      BorderBrush="{StaticResource BorderBrush}"
-                                      BorderThickness="1"
-                                      Margin="0,0,10,0">
-                                <Grid>
-                                  <Border Background="{StaticResource CheckerboardBrush}" CornerRadius="5" />
-                                  <Border Background="{Binding SelectedElementColorBrush}" CornerRadius="5" />
-                                </Grid>
-                              </Border>
+                              <Button Grid.Column="0"
+                                      Style="{StaticResource ColorSquareButton}"
+                                      Background="{Binding SelectedElementColorBrush}"
+                                      Click="ElementColorSquare_Click"
+                                      Tag="Front"
+                                      ToolTip="Change the front colour"
+                                      Margin="0,0,10,0"
+                                      VerticalAlignment="Center" />
                               <TextBlock Grid.Column="1"
                                          Text="{Binding SelectedElementFrontColorLabel}"
                                          FontSize="12"
@@ -866,26 +815,8 @@ Focusable="False" />
                           </Border>
 
                           <!-- Back colour: bar track/background or chart panel. -->
-                          <Border Cursor="Hand"
-                                  BorderThickness="1"
-                                  CornerRadius="7"
-                                  Padding="6"
-                                  Margin="0,0,0,6"
-                                  Tag="Back"
-                                  Visibility="{Binding SelectedElementHasBackgroundColor, Converter={StaticResource BoolToVis}}"
-                                  PreviewMouseLeftButtonDown="ElementColorSlot_MouseLeftButtonDown"
-                                  ToolTip="Select the back colour, then pick a swatch or use the rainbow picker.">
-                            <Border.Style>
-                              <Style TargetType="Border">
-                                <Setter Property="Background" Value="Transparent" />
-                                <Setter Property="BorderBrush" Value="Transparent" />
-                                <Style.Triggers>
-                                  <DataTrigger Binding="{Binding SelectedElementBackColorActive}" Value="True">
-                                    <Setter Property="BorderBrush" Value="{StaticResource TextBrush}" />
-                                  </DataTrigger>
-                                </Style.Triggers>
-                              </Style>
-                            </Border.Style>
+                          <Border Margin="0,0,0,10"
+                                  Visibility="{Binding SelectedElementHasBackgroundColor, Converter={StaticResource BoolToVis}}">
                             <Grid>
                               <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
@@ -896,18 +827,14 @@ Focusable="False" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                               </Grid.ColumnDefinitions>
-                              <Border Grid.Column="0"
-                                      Width="34"
-                                      Height="34"
-                                      CornerRadius="6"
-                                      BorderBrush="{StaticResource BorderBrush}"
-                                      BorderThickness="1"
-                                      Margin="0,0,10,0">
-                                <Grid>
-                                  <Border Background="{StaticResource CheckerboardBrush}" CornerRadius="5" />
-                                  <Border Background="{Binding SelectedElementBackColorBrush}" CornerRadius="5" />
-                                </Grid>
-                              </Border>
+                              <Button Grid.Column="0"
+                                      Style="{StaticResource ColorSquareButton}"
+                                      Background="{Binding SelectedElementBackColorBrush}"
+                                      Click="ElementColorSquare_Click"
+                                      Tag="Back"
+                                      ToolTip="Change the back colour"
+                                      Margin="0,0,10,0"
+                                      VerticalAlignment="Center" />
                               <TextBlock Grid.Column="1"
                                          Text="{Binding SelectedElementBackColorLabel}"
                                          FontSize="12"
@@ -966,17 +893,15 @@ Focusable="False" />
                               <ColumnDefinition Width="*" />
                               <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <Border Width="40"
+                            <Button Grid.Column="0"
+                                    Style="{StaticResource ColorSquareButton}"
+                                    Width="40"
                                     Height="40"
-                                    CornerRadius="8"
-                                    BorderBrush="{StaticResource BorderBrush}"
-                                    BorderThickness="1"
-                                    Margin="0,0,10,0">
-                              <Grid>
-                                <Border Background="{StaticResource CheckerboardBrush}" CornerRadius="7" />
-                                <Border Background="{Binding SelectedColorBrush}" CornerRadius="7" />
-                              </Grid>
-                            </Border>
+                                    Background="{Binding SelectedColorBrush}"
+                                    Click="GlobalColorSquare_Click"
+                                    ToolTip="Change colour"
+                                    Margin="0,0,10,0"
+                                    VerticalAlignment="Center" />
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                               <TextBlock Text="Colour"
                                          FontSize="10"
@@ -1028,43 +953,10 @@ Focusable="False" />
                                   Margin="0,2,0,0" />
                         </StackPanel>
                       </StackPanel>
-                    </Border>
-                  </Grid>
-                </Viewbox>
-
-                <Grid x:Name="CustomizeSwatches"
-                      Grid.Row="1"
-                      Grid.Column="0"
-                      Grid.ColumnSpan="2"
-                      HorizontalAlignment="Center"
-                      Margin="0,14,0,0">
-                  <ItemsControl ItemsSource="{Binding Swatches}">
-                    <ItemsControl.ItemsPanel>
-                      <ItemsPanelTemplate>
-                        <WrapPanel />
-                      </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate>
-                        <Button Style="{StaticResource ColorSwatchButton}"
-                                Background="{Binding Brush}"
-                                Tag="{Binding Hex}"
-                                Click="Swatch_Click"
-                                Margin="0,0,8,8"
-                                ToolTip="{Binding Label}" />
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </Grid>
-
-                <!-- Responsive colour chips: 6 columns (2 rows) on a small
-                     card so every label stays readable; 4 roomy columns on
-                     larger cards. Columns are set from code-behind. -->
-                <!-- Color chips removed: all colors are now edited by clicking
-                     the mockup (background, border, warm, hot included). -->
+                </StackPanel>
               </Grid>
-            </StackPanel>
-          </Border>
+            </Border>
+          </Grid>
           </Grid>
         </ScrollViewer>
       </Grid>
@@ -1073,7 +965,9 @@ Focusable="False" />
       <Grid x:Name="AboutPage" Visibility="Collapsed" Opacity="0">
         <ScrollViewer VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
-          <Border Style="{StaticResource Card}" Margin="0,0,0,8">
+          <Border Style="{StaticResource Card}" Margin="0,0,0,8"
+                  HorizontalAlignment="Left" VerticalAlignment="Top"
+                  MaxWidth="720">
             <StackPanel>
               <TextBlock Text="About" Style="{StaticResource SectionTitle}" />
 

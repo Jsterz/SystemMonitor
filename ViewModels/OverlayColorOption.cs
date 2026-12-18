@@ -1,12 +1,11 @@
-using System.Windows;
 using System.Windows.Media;
 using SystemMonitor.Models;
 
 namespace SystemMonitor.ViewModels;
 
 /// <summary>
-/// One editable overlay colour. The settings window shows these as selectable
-/// chips and updates the live preview through the option's brush.
+/// One editable overlay colour. The settings window edits these through the
+/// colour picker and updates the live preview through the option's brush.
 /// </summary>
 public sealed class OverlayColorOption : ObservableObject
 {
@@ -64,13 +63,6 @@ public sealed class OverlayColorOption : ObservableObject
 
 public sealed class ColorSwatch
 {
-  private ColorSwatch(string? hex, Brush brush, string label)
-  {
-    Hex = hex;
-    Label = label;
-    Brush = brush;
-  }
-
   public ColorSwatch(string hex, string? label = null)
   {
     Hex = OverlayColors.TryNormalizeHex(hex, out var normalized) ? normalized : OverlayColors.DefaultText;
@@ -78,31 +70,8 @@ public sealed class ColorSwatch
     Brush = OverlayColors.CreateBrush(Hex);
   }
 
-  /// <summary>
-  /// A rainbow swatch that opens the colour picker dialog when clicked.
-  /// </summary>
-  public static ColorSwatch Rainbow()
-  {
-    var brush = new LinearGradientBrush
-    {
-      StartPoint = new Point(0, 0),
-      EndPoint = new Point(1, 1)
-    };
-
-    brush.GradientStops.Add(new GradientStop(Colors.Red, 0.0));
-    brush.GradientStops.Add(new GradientStop(Colors.Orange, 0.17));
-    brush.GradientStops.Add(new GradientStop(Colors.Yellow, 0.33));
-    brush.GradientStops.Add(new GradientStop(Colors.Lime, 0.5));
-    brush.GradientStops.Add(new GradientStop(Colors.Cyan, 0.67));
-    brush.GradientStops.Add(new GradientStop(Colors.Blue, 0.83));
-    brush.GradientStops.Add(new GradientStop(Colors.Magenta, 1.0));
-    brush.Freeze();
-
-    return new ColorSwatch(null, brush, "Custom colour…");
-  }
-
-  /// <summary>Hex value of the swatch, or null for the rainbow picker swatch.</summary>
-  public string? Hex { get; }
+  /// <summary>Normalised hex value applied when this swatch is picked.</summary>
+  public string Hex { get; }
 
   public string Label { get; }
 

@@ -215,44 +215,37 @@
     </Setter>
   </Style>
 
-  <!-- Clickable colour chip used in the Customize card -->
-  <Style x:Key="ColorChipButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-    <Setter Property="Padding" Value="10,8" />
-    <Setter Property="Margin" Value="0,0,4,4" />
-    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-    <Setter Property="VerticalContentAlignment" Value="Center" />
-    <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
+  <!-- Clickable colour square in the Customize editor. Opens the colour picker. -->
+  <Style x:Key="ColorSquareButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Width" Value="34" />
+    <Setter Property="Height" Value="34" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Padding" Value="0" />
     <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Button">
           <Border x:Name="Bd"
-                  Background="{TemplateBinding Background}"
                   BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="1"
-                  CornerRadius="8"
-                  Padding="{TemplateBinding Padding}"
+                  CornerRadius="6"
                   SnapsToDevicePixels="True">
-            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+            <Grid>
+              <Border Background="{StaticResource CheckerboardBrush}" CornerRadius="5" />
+              <Border Background="{TemplateBinding Background}" CornerRadius="5" />
+            </Grid>
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource LighterGrayBrush}" />
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource TextBrush}" />
             </Trigger>
             <Trigger Property="IsPressed" Value="True">
-              <Setter TargetName="Bd" Property="Opacity" Value="0.85" />
+              <Setter TargetName="Bd" Property="Opacity" Value="0.75" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
-    <Style.Triggers>
-      <DataTrigger Binding="{Binding IsSelected}" Value="True">
-        <Setter Property="BorderBrush" Value="{StaticResource TextBrush}" />
-        <Setter Property="Background" Value="{StaticResource Surface3Brush}" />
-      </DataTrigger>
-    </Style.Triggers>
   </Style>
 
   <Style x:Key="LinkButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">

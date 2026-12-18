@@ -1,0 +1,188 @@
+<Window x:Class="SystemMonitor.ColorPickerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Choose colour"
+        Width="340"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{StaticResource AppBackgroundBrush}"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Display">
+  <Border Padding="18" Background="{StaticResource AppBackgroundBrush}">
+    <StackPanel>
+      <TextBlock Text="Default colours"
+                 Style="{StaticResource FieldLabel}"
+                 Margin="0,0,0,8" />
+
+      <ItemsControl x:Name="PaletteItems"
+                    Width="236"
+                    HorizontalAlignment="Left">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <WrapPanel />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Button Style="{StaticResource ColorSwatchButton}"
+                    Width="30"
+                    Height="30"
+                    Margin="0,0,8,8"
+                    Background="{Binding Brush}"
+                    Tag="{Binding Hex}"
+                    Click="PaletteSwatch_Click"
+                    ToolTip="{Binding Label}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <Button Style="{StaticResource SettingsButton}"
+              Height="34"
+              MinWidth="0"
+              HorizontalAlignment="Stretch"
+              Click="Transparent_Click"
+              Margin="0,2,0,0"
+              ToolTip="Make the colour fully transparent">
+        <StackPanel Orientation="Horizontal">
+          <Border Width="18"
+                  Height="18"
+                  CornerRadius="4"
+                  BorderBrush="{StaticResource BorderBrush}"
+                  BorderThickness="1"
+                  Margin="0,0,8,0">
+            <Grid>
+              <Border Background="{StaticResource CheckerboardBrush}" CornerRadius="3" />
+              <Border Background="#01000000" CornerRadius="3" />
+            </Grid>
+          </Border>
+          <TextBlock Text="Transparent" VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
+
+      <Border Height="1"
+              Background="{StaticResource BorderBrush}"
+              Margin="0,14,0,12" />
+
+      <TextBlock Text="Custom colour"
+                 Style="{StaticResource FieldLabel}"
+                 Margin="0,0,0,8" />
+
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <Border Width="52"
+                Height="52"
+                CornerRadius="8"
+                BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="1">
+          <Grid>
+            <Border Background="{StaticResource CheckerboardBrush}" CornerRadius="7" />
+            <Border x:Name="PreviewSwatch" CornerRadius="7" />
+          </Grid>
+        </Border>
+
+        <StackPanel Grid.Column="1"
+                    Margin="12,0,0,0"
+                    VerticalAlignment="Center">
+          <TextBlock Text="Hex code"
+                     Style="{StaticResource FieldLabel}"
+                     Margin="0,0,0,4" />
+          <TextBox x:Name="HexBox"
+                   Height="34"
+                   MaxLength="9"
+                   Padding="8,4"
+                   FontFamily="{StaticResource MonoFont}"
+                   TextChanged="HexBox_TextChanged"
+                   ToolTip="Type a hex colour such as #4ADE80 or #FF4ADE80" />
+        </StackPanel>
+      </Grid>
+
+      <TextBlock x:Name="HexError"
+                 Text="Enter a hex colour like #4ADE80."
+                 Foreground="#F87171"
+                 FontSize="11"
+                 Margin="0,6,0,0"
+                 Visibility="Collapsed" />
+
+      <Grid Margin="0,12,0,0">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="18" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="36" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" Grid.Column="0" Text="R"
+                   Style="{StaticResource FieldLabel}" FontSize="11" />
+        <Slider x:Name="RedSlider"
+                Grid.Row="0" Grid.Column="1"
+                Minimum="0" Maximum="255"
+                TickFrequency="1"
+                IsSnapToTickEnabled="True"
+                VerticalAlignment="Center"
+                Margin="0,0,8,0"
+                ValueChanged="ChannelSlider_ValueChanged" />
+        <TextBlock x:Name="RedValue"
+                   Grid.Row="0" Grid.Column="2"
+                   Style="{StaticResource ValueText}"
+                   HorizontalAlignment="Right" />
+
+        <TextBlock Grid.Row="1" Grid.Column="0" Text="G"
+                   Style="{StaticResource FieldLabel}" FontSize="11" />
+        <Slider x:Name="GreenSlider"
+                Grid.Row="1" Grid.Column="1"
+                Minimum="0" Maximum="255"
+                TickFrequency="1"
+                IsSnapToTickEnabled="True"
+                VerticalAlignment="Center"
+                Margin="0,0,8,0"
+                ValueChanged="ChannelSlider_ValueChanged" />
+        <TextBlock x:Name="GreenValue"
+                   Grid.Row="1" Grid.Column="2"
+                   Style="{StaticResource ValueText}"
+                   HorizontalAlignment="Right" />
+
+        <TextBlock Grid.Row="2" Grid.Column="0" Text="B"
+                   Style="{StaticResource FieldLabel}" FontSize="11" />
+        <Slider x:Name="BlueSlider"
+                Grid.Row="2" Grid.Column="1"
+                Minimum="0" Maximum="255"
+                TickFrequency="1"
+                IsSnapToTickEnabled="True"
+                VerticalAlignment="Center"
+                Margin="0,0,8,0"
+                ValueChanged="ChannelSlider_ValueChanged" />
+        <TextBlock x:Name="BlueValue"
+                   Grid.Row="2" Grid.Column="2"
+                   Style="{StaticResource ValueText}"
+                   HorizontalAlignment="Right" />
+      </Grid>
+
+      <StackPanel Orientation="Horizontal"
+                  HorizontalAlignment="Right"
+                  Margin="0,16,0,0">
+        <Button Content="Cancel"
+                Style="{StaticResource SettingsButton}"
+                IsCancel="True"
+                Click="Cancel_Click"
+                Margin="0,0,8,0" />
+        <Button x:Name="ApplyButton"
+                Content="OK"
+                Style="{StaticResource SettingsButton}"
+                IsDefault="True"
+                Click="Apply_Click" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</Window>
+

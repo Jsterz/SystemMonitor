@@ -57,7 +57,6 @@ public sealed class SettingsViewModel : ObservableObject
   private OverlayColorOption? _selectedColorOption;
   private OverlayItemOption? _selectedOverlayItem;
   private OverlayElementRole? _selectedElementRole;
-  private bool _selectedElementBackgroundColor;
   private readonly OverlayViewModel _preview = new();
   private bool _loadingOverlayItems;
   private bool _suppressColorUpdates;
@@ -154,13 +153,8 @@ public sealed class SettingsViewModel : ObservableObject
     };
     ColorOptions = colorOptions;
 
-    ChipColorOptions = colorOptions
-        .Where(option => option.Target is OverlayColorTarget.Background
-            or OverlayColorTarget.Border
-            or OverlayColorTarget.Warm
-            or OverlayColorTarget.Hot)
-        .ToList();
-
+    // General palette offered by the colour picker window. Transparent is a
+    // separate picker action, not a colour chip.
     Swatches = new List<ColorSwatch>
     {
       new("#FFFFFF"),
@@ -173,9 +167,7 @@ public sealed class SettingsViewModel : ObservableObject
       new("#00FFFF"),
       new("#0000FF"),
       new("#800080"),
-      new("#FF00FF"),
-      ColorSwatch.Rainbow(),
-      new("#00000000", "Transparent")
+      new("#FF00FF")
     };
 
     foreach (var option in ColorOptions)
@@ -261,7 +253,6 @@ public sealed class SettingsViewModel : ObservableObject
       }
 
       _selectedElementRole = null;
-      _selectedElementBackgroundColor = false;
       if (value is { IsColorTarget: false } selectedItem && selectedItem.ElementRoles.Count > 0)
       {
         _selectedElementRole = selectedItem.ElementRoles[0];
@@ -348,14 +339,6 @@ public sealed class SettingsViewModel : ObservableObject
   public bool SelectedElementHasBackgroundColor =>
       ActiveElementRole is OverlayElementRole.Chart or OverlayElementRole.Bar;
 
-  /// <summary>True while the back (track/panel) colour slot is active for the selected element.</summary>
-  public bool SelectedElementBackColorActive =>
-      IsElementSelection && SelectedElementHasBackgroundColor && _selectedElementBackgroundColor;
-
-  /// <summary>True while the front (value/graph) colour slot is active for the selected element.</summary>
-  public bool SelectedElementFrontColorActive =>
-      IsElementSelection && !SelectedElementBackColorActive;
-
   public string SelectedElementFrontColorLabel => ActiveElementRole switch
   {
     OverlayElementRole.Chart => "Front (graph)",
@@ -392,9 +375,9 @@ public sealed class SettingsViewModel : ObservableObject
       {
         return ActiveElementRole switch
         {
-          OverlayElementRole.Chart => "Chart size, front/back colour and opacity. Choose Front or Back, then pick a swatch.",
-          OverlayElementRole.Bar => "Bar thickness, front/back colour and opacity. Choose Front or Back, then pick a swatch.",
-          _ => "Font, size, style, colour and opacity."
+          OverlayElementRole.Chart => "Chart size, front and back colours, and opacity. Click a colour square to change it.",
+          OverlayElementRole.Bar => "Bar thickness, front and back colours, and opacity. Click a colour square to change it.",
+          _ => "Font, size, style, colour and opacity. Click the colour square to change it."
         };
       }
 
@@ -546,10 +529,9 @@ public sealed class SettingsViewModel : ObservableObject
           ? OverlayColors.CreateBrush(EffectiveElementBackgroundColorHex(option, role))
           : Brushes.Transparent;
 
-  /// <summary>Brush of the colour slot current swatches/picker edits (front or back).</summary>
-  public Brush SelectedElementActiveColorBrush =>
-      SelectedElementBackColorActive ? SelectedElementBackColorBrush : SelectedElementColorBrush;
-
+  /// <summary>
+  /// Opacity of the front colour only (0% = fully transparent, 100% = solid).
+  /// </summary>
   public int SelectedElementOpacityPercent
   {
     get => SelectedElementSettings?.OpacityPercent ?? 100;
@@ -614,27 +596,8 @@ public sealed class SettingsViewModel : ObservableObject
     if (_selectedElementRole != role)
     {
       _selectedElementRole = role;
-      _selectedElementBackgroundColor = false;
       NotifyEditorChanged();
     }
-  }
-
-  /// <summary>Chooses whether swatches/picker edit the selected element's front or back colour.</summary>
-  public void SelectElementColorSlot(bool background)
-  {
-    if (!IsElementSelection)
-    {
-      return;
-    }
-
-    background = background && SelectedElementHasBackgroundColor;
-    if (_selectedElementBackgroundColor == background)
-    {
-      return;
-    }
-
-    _selectedElementBackgroundColor = background;
-    NotifyEditorChanged();
   }
 
   public void ResetSelectedElement()
@@ -644,8 +607,6 @@ public sealed class SettingsViewModel : ObservableObject
       return;
     }
 
-    // Keep the active front/back slot so Reset does not silently switch
-    // which colour the swatches and picker edit.
     item.ResetElement(role);
     NotifyEditorChanged();
   }
@@ -729,8 +690,6 @@ public sealed class SettingsViewModel : ObservableObject
     OnPropertyChanged(nameof(SelectedElementHasText));
     OnPropertyChanged(nameof(SelectedElementHasSize));
     OnPropertyChanged(nameof(SelectedElementHasBackgroundColor));
-    OnPropertyChanged(nameof(SelectedElementBackColorActive));
-    OnPropertyChanged(nameof(SelectedElementFrontColorActive));
     OnPropertyChanged(nameof(SelectedElementFrontColorLabel));
     OnPropertyChanged(nameof(SelectedElementBackColorLabel));
     OnPropertyChanged(nameof(SelectedEditorTitle));
@@ -749,7 +708,6 @@ public sealed class SettingsViewModel : ObservableObject
     OnPropertyChanged(nameof(SelectedElementColorBrush));
     OnPropertyChanged(nameof(SelectedElementBackColorHex));
     OnPropertyChanged(nameof(SelectedElementBackColorBrush));
-    OnPropertyChanged(nameof(SelectedElementActiveColorBrush));
     OnPropertyChanged(nameof(SelectedElementOpacityPercent));
     OnPropertyChanged(nameof(SelectedElementOpacityText));
     OnPropertyChanged(nameof(SelectedElementBackOpacityPercent));
@@ -908,8 +866,6 @@ public sealed class SettingsViewModel : ObservableObject
   /// </summary>
   private void EnsureSelectedElementRole()
   {
-    _selectedElementBackgroundColor = false;
-
     if (SelectedOverlayItem is { IsColorTarget: false } item)
     {
       if (_selectedElementRole is not { } role || item.GetElement(role) is null)
@@ -987,13 +943,7 @@ public sealed class SettingsViewModel : ObservableObject
 
   public IReadOnlyList<OverlayColorOption> ColorOptions { get; }
 
-  /// <summary>
-  /// Colour targets that are not reachable by clicking the mockup, so they
-  /// keep a chip in the Customize card. The rest (FPS accent, graph, bars,
-  /// labels, values, ...) are edited by clicking the mockup itself.
-  /// </summary>
-  public IReadOnlyList<OverlayColorOption> ChipColorOptions { get; }
-
+  /// <summary>Default palette offered by the colour picker window.</summary>
   public IReadOnlyList<ColorSwatch> Swatches { get; }
 
   public OverlayColorOption? SelectedColorOption
@@ -1093,6 +1043,9 @@ public sealed class SettingsViewModel : ObservableObject
   public Brush PreviewBackgroundBrush => GetBrush(OverlayColorTarget.Background);
 
   public Brush PreviewBorderBrush => GetBrush(OverlayColorTarget.Border);
+
+  /// <summary>Matches the live overlay's configured border thickness.</summary>
+  public Thickness PreviewBorderThickness => new(BorderThickness);
 
   public Brush PreviewHeadingBrush => GetBrush(OverlayColorTarget.Heading);
 
@@ -1260,6 +1213,7 @@ public sealed class SettingsViewModel : ObservableObject
       if (SetProperty(ref _borderThickness, Math.Clamp(value, 1, 8)))
       {
         OnPropertyChanged(nameof(BorderThicknessText));
+        OnPropertyChanged(nameof(PreviewBorderThickness));
         RaiseSettingsChanged(SettingsChangeArea.Appearance);
       }
     }
@@ -1454,37 +1408,14 @@ public sealed class SettingsViewModel : ObservableObject
       else
       {
         _selectedElementRole = null;
-        _selectedElementBackgroundColor = false;
         NotifyEditorChanged();
       }
     }
   }
 
+  /// <summary>Applies a picker result to the currently selected global colour.</summary>
   public void SetSelectedColor(string hex)
   {
-    if (IsElementSelection)
-    {
-      if (SelectedElementItem is not { } item || ActiveElementRole is not { } role ||
-          !OverlayColors.TryNormalizeHex(hex, out var elementNormalized))
-      {
-        return;
-      }
-
-      // Keep the swatch's alpha so the Transparent swatch sets an alpha-zero
-      // override; ordinary six-digit swatches remain opaque.
-      if (SelectedElementBackColorActive)
-      {
-        item.UpdateElement(role, element => element.BackgroundColor = elementNormalized);
-      }
-      else
-      {
-        item.UpdateElement(role, element => element.Color = elementNormalized);
-      }
-
-      NotifyEditorChanged();
-      return;
-    }
-
     if (SelectedColorOption is null ||
         !OverlayColors.TryNormalizeHex(hex, out var normalized))
     {
@@ -1492,6 +1423,78 @@ public sealed class SettingsViewModel : ObservableObject
     }
 
     SetOptionHex(SelectedColorOption, PreserveAlpha(SelectedColorOption, normalized));
+  }
+
+  /// <summary>
+  /// Applies a picker result to one exact colour slot of the selected element,
+  /// so opening the picker from the front or back square edits only that slot.
+  /// </summary>
+  public void SetSelectedElementColor(string hex, bool background)
+  {
+    if (SelectedElementItem is not { } item || ActiveElementRole is not { } role ||
+        (background && !SelectedElementHasBackgroundColor) ||
+        !OverlayColors.TryNormalizeHex(hex, out var normalized))
+    {
+      return;
+    }
+
+    if (background)
+    {
+      item.UpdateElement(role, element => element.BackgroundColor = normalized);
+    }
+    else
+    {
+      item.UpdateElement(role, element => element.Color = normalized);
+    }
+
+    NotifyEditorChanged();
+  }
+
+  /// <summary>
+  /// Current explicit override for an element colour slot (empty when the
+  /// slot inherits its palette colour), used to undo a cancelled picker.
+  /// </summary>
+  public string? SelectedElementColorOverride(bool background)
+  {
+    if (SelectedElementItem is not { } item || ActiveElementRole is not { } role ||
+        (background && !SelectedElementHasBackgroundColor))
+    {
+      return null;
+    }
+
+    var element = item.GetElement(role);
+    if (element is null)
+    {
+      return null;
+    }
+
+    return background ? element.BackgroundColor : element.Color;
+  }
+
+  /// <summary>Restores a previously captured element colour-slot override.</summary>
+  public void RestoreSelectedElementColor(string? hex, bool background)
+  {
+    if (SelectedElementItem is not { } item || ActiveElementRole is not { } role ||
+        (background && !SelectedElementHasBackgroundColor))
+    {
+      return;
+    }
+
+    var value = !string.IsNullOrWhiteSpace(hex) &&
+        OverlayColors.TryNormalizeHex(hex, out var normalized)
+            ? normalized
+            : string.Empty;
+
+    if (background)
+    {
+      item.UpdateElement(role, element => element.BackgroundColor = value);
+    }
+    else
+    {
+      item.UpdateElement(role, element => element.Color = value);
+    }
+
+    NotifyEditorChanged();
   }
 
   /// <summary>Restores only the currently selected colour to its default.</summary>
@@ -1660,11 +1663,13 @@ public sealed class SettingsViewModel : ObservableObject
 
   private static string PreserveAlpha(OverlayColorOption option, string normalized)
   {
-    // A six-digit value leaves transparency alone so editing the background or
-    // border does not make the overlay suddenly opaque.
+    // A six-digit value leaves existing partial transparency alone so editing
+    // the background or border does not make the overlay suddenly opaque.
+    // Picking an opaque colour after Transparent (alpha 0) does restore
+    // visibility instead of silently leaving the colour invisible.
     if (normalized.Length == 7 &&
         option.Brush is SolidColorBrush brush &&
-        brush.Color.A < byte.MaxValue)
+        brush.Color.A is > 0 and < byte.MaxValue)
     {
       return $"#{brush.Color.A:X2}{normalized[1..]}";
     }
