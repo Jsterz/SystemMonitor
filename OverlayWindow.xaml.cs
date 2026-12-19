@@ -30,8 +30,11 @@ public partial class OverlayWindow : Window
   private bool _applyingLayout;
   private bool _layoutPending;
   private bool _deferredLayoutScheduled;
+  private bool _deferredLayoutForced;
   private int _deferredCorrectionCount;
   private double _lastContentScale = -1;
+  private double _lastDesiredWidth = -1;
+  private double _lastDesiredHeight = -1;
   private bool _interactive;
   private bool _hoverHidden;
   private bool _dragging;
@@ -208,17 +211,23 @@ public partial class OverlayWindow : Window
         // so this first measure still sees the previous rows. One deferred
         // pass re-measures the settled layout and resizes the window to fit
         // exactly the enabled items.
-        ScheduleDeferredLayout();
+        ScheduleDeferredLayout(force: true);
       }
     }
   }
 
   /// <summary>
-  /// Queues a single deferred <see cref="ApplyLayout"/> pass. Coalesced so a
-  /// burst of item edits schedules one re-measure, not one per edit.
+  /// Queues a single deferred layout pass. Coalesced so a burst of item
+  /// edits schedules one re-measure, not one per edit. A forced pass always
+  /// re-applies the layout (used after item containers are regenerated);
+  /// an unforced pass first checks whether the content's desired size
+  /// actually changed, so routine snapshot updates do not reposition or
+  /// resize the window needlessly.
   /// </summary>
-  private void ScheduleDeferredLayout()
+  private void ScheduleDeferredLayout(bool force)
   {
+    _deferredLayoutForced |= force;
+
     if (_deferredLayoutScheduled)
     {
       return;
@@ -228,11 +237,53 @@ public partial class OverlayWindow : Window
     Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
     {
       _deferredLayoutScheduled = false;
-      ApplyLayout();
+      var forced = _deferredLayoutForced;
+      _deferredLayoutForced = false;
+
+      if (forced || ContentDesiredSizeChanged())
+      {
+        ApplyLayout();
+      }
     }));
   }
 
-  public void UpdateSnapshot(SystemSnapshot snapshot) => _viewModel.Update(snapshot);
+  public void UpdateSnapshot(SystemSnapshot snapshot)
+  {
+    _viewModel.Update(snapshot);
+
+    // Item rows collapse/expand (and their subtitle/value text changes)
+    // with the data. Without a relayout the window keeps the size from the
+    // last layout pass and clips every row below the old height, e.g.
+    // showing only the FPS hero row on a fresh start until settings are
+    // edited again. Check after the bindings/layout pass settles.
+    if (IsVisible)
+    {
+      ScheduleDeferredLayout(force: false);
+    }
+  }
+
+  /// <summary>
+  /// Measures the unconstrained content and reports whether its design
+  /// size differs from the one the current window geometry was based on.
+  /// </summary>
+  private bool ContentDesiredSizeChanged()
+  {
+    if (_lastDesiredWidth < 0 || _lastDesiredHeight < 0)
+    {
+      return true;
+    }
+
+    var desired = MeasureContent();
+    return Math.Abs(desired.Width - _lastDesiredWidth) > 0.01 ||
+           Math.Abs(desired.Height - _lastDesiredHeight) > 0.01;
+  }
+
+  private Size MeasureContent()
+  {
+    RootBorder.InvalidateMeasure();
+    RootBorder.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+    return RootBorder.DesiredSize;
+  }
 
   /// <summary>Current overlay top-left relative to its monitor, in pixels.</summary>
   public bool TryGetCustomPosition(out int x, out int y) =>
@@ -319,13 +370,14 @@ public partial class OverlayWindow : Window
 
       // Measure the content so the window hugs the enabled rows: width
       // grows to fit the longest item and height follows the item count.
-      RootBorder.InvalidateMeasure();
-      RootBorder.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+      var desired = MeasureContent();
+      _lastDesiredWidth = desired.Width;
+      _lastDesiredHeight = desired.Height;
 
       var (dpiScaleX, dpiScaleY) = GetEffectiveDpiScales(screen, handle);
       var (contentScale, width, height, margin) = ComputeScaledLayout(
-          RootBorder.DesiredSize.Width,
-          RootBorder.DesiredSize.Height,
+          desired.Width,
+          desired.Height,
           bounds,
           dpiScaleX,
           dpiScaleY,

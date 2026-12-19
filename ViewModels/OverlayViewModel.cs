@@ -16,7 +16,9 @@ public sealed class OverlayViewModel : ObservableObject
   private readonly List<double> _fpsHistory = new(FpsHistoryCapacity);
   private readonly ObservableCollection<OverlayItemViewModel> _items = new();
   private readonly Dictionary<string, OverlayItemViewModel> _itemsById = new(StringComparer.Ordinal);
-  private SystemSnapshot _lastSnapshot = CreateSampleSnapshot();
+  // Start from an empty snapshot so the first paint uses placeholders ("-")
+  // instead of sample values or a partially populated live snapshot.
+  private SystemSnapshot _lastSnapshot = new();
   private PointCollection _fpsHistoryPoints = new();
 
   // Consecutive updates without a usable FPS sample; see UpdateFpsHistory.
@@ -25,7 +27,7 @@ public sealed class OverlayViewModel : ObservableObject
   private string _fpsText = "--";
   private string _averageText = "--";
   private string _lowText = "--";
-  private string _processLabel = "no present data";
+  private string _processLabel = "-";
   private string _cpuUsageText = "--";
   private string _cpuTempText = "--";
   private string _gpuUsageText = "--";
@@ -71,6 +73,9 @@ public sealed class OverlayViewModel : ObservableObject
   public OverlayViewModel()
   {
     ApplyColors(new OverlayColors());
+    // Build the full item set up front so the first paint already has the
+    // mockup's layout, with "-" placeholders for unavailable values.
+    ApplyItems(null, null);
   }
 
   /// <summary>Enabled overlay items in catalogue (display) order.</summary>
@@ -365,7 +370,7 @@ public sealed class OverlayViewModel : ObservableObject
             ? "presenting app"
             : snapshot.FpsStatus.Contains("administrator", StringComparison.OrdinalIgnoreCase)
                 ? "FPS needs admin"
-                : "no present data";
+                : "-";
 
     CpuUsageText = $"{snapshot.CpuUsagePercent:0}%";
     CpuTempText = FormatTemperature(snapshot.CpuTempC);
@@ -570,7 +575,7 @@ public sealed class OverlayViewModel : ObservableObject
           : null;
 
   private static string FormatFps(double? value) =>
-      value.HasValue && value.Value > 0 ? $"{value.Value:0}" : string.Empty;
+      value.HasValue ? $"{value.Value:0}" : string.Empty;
 
   private void UpdateFpsHistory(double? fps)
   {

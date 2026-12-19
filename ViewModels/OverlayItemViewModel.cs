@@ -15,16 +15,16 @@ public sealed class OverlayItemViewModel : ObservableObject
   private Brush _panelBrush = OverlayColors.CreateBrush(OverlayColors.DefaultBarsAndGraph);
   private Brush _barTrackBrush = OverlayColors.CreateBrush(OverlayColors.DefaultBarsAndGraph);
 
-  private string _valueText = string.Empty;
-  private string _secondaryText = string.Empty;
-  private string _subtitleText = string.Empty;
+  private string? _valueText = string.Empty;
+  private string? _secondaryText = string.Empty;
+  private string? _subtitleText = string.Empty;
   private double _barValue;
   private bool _hasValue;
   private bool _hasSecondary;
   private bool _hasSubtitle;
-  private string _fpsText = string.Empty;
-  private string _averageText = string.Empty;
-  private string _lowText = string.Empty;
+  private string? _fpsText = string.Empty;
+  private string? _averageText = string.Empty;
+  private string? _lowText = string.Empty;
   private bool _hasAverage;
   private bool _hasLow;
   private PointCollection _fpsHistoryPoints = new();
@@ -107,7 +107,7 @@ public sealed class OverlayItemViewModel : ObservableObject
 
   public Brush BarTrackBrush => _barTrackBrush;
 
-  public string ValueText
+  public string? ValueText
   {
     get => _valueText;
     private set
@@ -120,12 +120,15 @@ public sealed class OverlayItemViewModel : ObservableObject
     }
   }
 
-  public string SecondaryText
+  public string? SecondaryText
   {
     get => _secondaryText;
     private set
     {
-      var cleaned = NormalizeDisplay(value);
+      // A null secondary value means "not applicable" (for example RAM has
+      // no temperature); keep that row's separator hidden. An empty or
+      // missing value is still rendered as "-" so the row keeps its shape.
+      var cleaned = value is null ? string.Empty : NormalizeDisplay(value);
       if (SetProperty(ref _secondaryText, cleaned))
       {
         HasSecondary = cleaned.Length > 0;
@@ -133,12 +136,14 @@ public sealed class OverlayItemViewModel : ObservableObject
     }
   }
 
-  public string SubtitleText
+  public string? SubtitleText
   {
     get => _subtitleText;
     private set
     {
-      var cleaned = NormalizeDisplay(value);
+      // A null subtitle means "not applicable"; an empty/missing value is
+      // rendered as "-" so every bar row keeps the mockup's two-line shape.
+      var cleaned = value is null ? string.Empty : NormalizeDisplay(value);
       if (SetProperty(ref _subtitleText, cleaned))
       {
         HasSubtitle = cleaned.Length > 0;
@@ -226,7 +231,7 @@ public sealed class OverlayItemViewModel : ObservableObject
 
   public Visibility SubtitleVisibility => HasSubtitle ? Visibility.Visible : Visibility.Collapsed;
 
-  public string FpsText
+  public string? FpsText
   {
     get => _fpsText;
     private set
@@ -239,7 +244,7 @@ public sealed class OverlayItemViewModel : ObservableObject
     }
   }
 
-  public string AverageText
+  public string? AverageText
   {
     get => _averageText;
     private set
@@ -252,7 +257,7 @@ public sealed class OverlayItemViewModel : ObservableObject
     }
   }
 
-  public string LowText
+  public string? LowText
   {
     get => _lowText;
     private set
@@ -265,16 +270,20 @@ public sealed class OverlayItemViewModel : ObservableObject
     }
   }
 
-  /// <summary>Treats empty strings and the legacy "--" placeholder as absent values.</summary>
+  /// <summary>
+  /// Treats an empty value or the legacy "--" placeholder as "no data" and
+  /// renders it as "-" so every enabled row keeps the mockup's layout
+  /// instead of collapsing. A real "0" is preserved as "0".
+  /// </summary>
   private static string NormalizeDisplay(string? text)
   {
     if (string.IsNullOrWhiteSpace(text))
     {
-      return string.Empty;
+      return "-";
     }
 
     var trimmed = text.Trim();
-    return trimmed == "--" ? string.Empty : trimmed;
+    return trimmed == "--" ? "-" : trimmed;
   }
 
   public PointCollection FpsHistoryPoints
@@ -358,19 +367,19 @@ public sealed class OverlayItemViewModel : ObservableObject
       Brush secondaryBrush,
       double barValue)
   {
-    // Setters normalize away missing placeholders so the row and optional
-    // subtitle/temperature collapse cleanly instead of showing "--".
-    SubtitleText = subtitle ?? string.Empty;
-    ValueText = value ?? string.Empty;
-    SecondaryText = secondary ?? string.Empty;
+    // Keep nulls distinct from empty strings: null means "not applicable"
+    // (hidden), while an empty/missing value is rendered as "-".
+    SubtitleText = subtitle;
+    ValueText = value;
+    SecondaryText = secondary;
     Value.SetDynamicBrushes(null, secondaryBrush);
     BarValue = barValue;
   }
 
   public void SetValue(string? value, string? secondary, Brush? primaryBrush, Brush? secondaryBrush)
   {
-    ValueText = value ?? string.Empty;
-    SecondaryText = secondary ?? string.Empty;
+    ValueText = value;
+    SecondaryText = secondary;
     Value.SetDynamicBrushes(primaryBrush, secondaryBrush);
   }
 
@@ -392,9 +401,9 @@ public sealed class OverlayItemViewModel : ObservableObject
       PointCollection historyPoints,
       Brush fpsBrush)
   {
-    FpsText = fps ?? string.Empty;
-    AverageText = average ?? string.Empty;
-    LowText = low ?? string.Empty;
+    FpsText = fps;
+    AverageText = average;
+    LowText = low;
     FpsHistoryPoints = historyPoints;
     Heading.SetDynamicBrushes(fpsBrush, null);
   }
