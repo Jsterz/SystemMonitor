@@ -521,6 +521,7 @@ public partial class MainWindow : Window
 
     // The preview/editor split adapts continuously while the window resizes.
     UpdateCustomizeLayout();
+    UpdateCustomizationLayout();
   }
 
   private void UpdateCustomizeLayout()
@@ -578,7 +579,83 @@ public partial class MainWindow : Window
     }
   }
 
+  private void UpdateCustomizationLayout()
+  {
+    // Keep the Overlay items, Preview and Editing cards responsive: sit them
+    // side by side when there is room, otherwise stack them vertically.
+    var available = CustomizationCardsGrid.ActualWidth > 0 && CustomizationCardsGrid.IsVisible
+        ? CustomizationCardsGrid.ActualWidth
+        : Math.Max(320, ActualWidth - 260);
+    var sideBySide = available >= 620;
+
+    if (sideBySide)
+    {
+      CustomizationLeftColumn.Width = new GridLength(260);
+      CustomizationRightColumn.Width = new GridLength(1, GridUnitType.Star);
+      CustomizationRow0.Height = GridLength.Auto;
+      CustomizationRow1.Height = new GridLength(0);
+
+      Grid.SetRow(OverlayItemsCard, 0);
+      Grid.SetColumn(OverlayItemsCard, 0);
+      Grid.SetColumnSpan(OverlayItemsCard, 1);
+      OverlayItemsCard.Margin = new Thickness(0, 0, 8, 0);
+      OverlayItemsCard.VerticalAlignment = VerticalAlignment.Top;
+      OverlayItemsCard.MaxHeight = double.PositiveInfinity;
+
+      Grid.SetRow(CustomizeCards, 0);
+      Grid.SetColumn(CustomizeCards, 1);
+      Grid.SetColumnSpan(CustomizeCards, 1);
+      CustomizeCards.Margin = new Thickness(8, 0, 0, 8);
+      CustomizeCards.VerticalAlignment = VerticalAlignment.Top;
+    }
+    else
+    {
+      CustomizationLeftColumn.Width = new GridLength(1, GridUnitType.Star);
+      CustomizationRightColumn.Width = new GridLength(0);
+      CustomizationRow0.Height = GridLength.Auto;
+      CustomizationRow1.Height = GridLength.Auto;
+
+      Grid.SetRow(OverlayItemsCard, 0);
+      Grid.SetColumn(OverlayItemsCard, 0);
+      Grid.SetColumnSpan(OverlayItemsCard, 2);
+      OverlayItemsCard.Margin = new Thickness(0, 0, 0, 8);
+      OverlayItemsCard.VerticalAlignment = VerticalAlignment.Top;
+      OverlayItemsCard.MaxHeight = double.PositiveInfinity;
+
+      Grid.SetRow(CustomizeCards, 1);
+      Grid.SetColumn(CustomizeCards, 0);
+      Grid.SetColumnSpan(CustomizeCards, 2);
+      CustomizeCards.Margin = new Thickness(0);
+      CustomizeCards.VerticalAlignment = VerticalAlignment.Top;
+    }
+
+    // Cap the overlay items list height to the editing card so it scrolls
+    // instead of growing taller than the biggest card.
+    if (sideBySide && EditingCard.ActualHeight > 0)
+    {
+      OverlayItemsCard.MaxHeight = EditingCard.ActualHeight;
+      OverlayItemsList.MaxHeight = Math.Max(60, EditingCard.ActualHeight - 70);
+    }
+    else
+    {
+      OverlayItemsCard.MaxHeight = double.PositiveInfinity;
+      OverlayItemsList.MaxHeight = double.PositiveInfinity;
+    }
+  }
+
   private void CustomizeCards_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateCustomizeLayout();
+
+  private void CustomizationCardsGrid_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateCustomizationLayout();
+
+  private void EditingCard_SizeChanged(object sender, SizeChangedEventArgs e)
+  {
+    var sideBySide = !CustomizationRow1.Height.IsAuto;
+    if (sideBySide && EditingCard.ActualHeight > 0)
+    {
+      OverlayItemsCard.MaxHeight = EditingCard.ActualHeight;
+      OverlayItemsList.MaxHeight = Math.Max(60, EditingCard.ActualHeight - 70);
+    }
+  }
 
   private void Nav_Checked(object sender, RoutedEventArgs e)
   {
@@ -726,6 +803,7 @@ public partial class MainWindow : Window
       // The Customize page becomes measurable only once visible, so let
       // its responsive layout pick the right arrangement now.
       UpdateCustomizeLayout();
+      UpdateCustomizationLayout();
     }
     else if (page == ShellPage.Settings && !_initialSizeApplied)
     {
