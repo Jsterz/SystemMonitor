@@ -93,6 +93,7 @@ public sealed class MonitorService : IDisposable
       var memory = MemoryReader.Read();
       var hardware = _hardware.Read();
       var fps = _fps.GetStats();
+      var specs = SystemSpecsService.Read();
 
       var snapshot = new SystemSnapshot
       {
@@ -115,6 +116,10 @@ public sealed class MonitorService : IDisposable
         RamUsedGb = memory.UsedGb,
         RamTotalGb = memory.TotalGb,
         RamSpeedMhz = memory.SpeedMhz,
+        OsName = specs.OsName,
+        SystemModel = specs.SystemModel,
+        BaseBoard = specs.BaseBoard,
+        BiosVersion = specs.BiosVersion,
         FpsCurrent = fps.Current,
         FpsAverage = fps.Average,
         FpsOnePercentLow = fps.OnePercentLow,

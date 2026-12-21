@@ -1,4 +1,5 @@
-﻿using System.Runtime.InteropServices;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -8,6 +9,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using SystemMonitor.Interop;
 using SystemMonitor.Models;
+using SystemMonitor.Services;
 using SystemMonitor.ViewModels;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 using SolidColorBrush = System.Windows.Media.SolidColorBrush;
@@ -16,13 +18,24 @@ namespace SystemMonitor;
 
 public partial class MainWindow : Window
 {
+  private const double MenuSidebarWidth = 322;
+  private const double MinSideBySideContentWidth = 492;
+  private const double SideBySideMinWidth = MenuSidebarWidth + MinSideBySideContentWidth;
+
   private readonly SettingsViewModel _viewModel;
+
+  private bool _forceClose;
+  private bool _trayHintShown;
   private bool _hiding;
+  private bool _hidingToTray;
   private bool _positioned;
   private bool _loading;
-  private bool? _twoColumnLayout;
+  private bool _loadingShell;
 
-  private bool _initialSizeApplied;
+  // Shell-owned settings (kept in sync with the AppSettings snapshot).
+  private bool _minimizeToTrayOnMinimize;
+  private bool _alwaysOnTop;
+  private string _theme = ThemeCatalog.DefaultName;
 
   // Snap/move target rect from WM_WINDOWPOSCHANGING: during a cross-monitor
   // snap/move, WM_GETMINMAXINFO can arrive while the window still reports
@@ -47,21 +60,48 @@ public partial class MainWindow : Window
   private Point _overlayItemDragStart;
   private OverlayItemOption? _pendingOverlayItemDrag;
 
-  private enum ShellPage
-  {
-    Settings,
-    Customize,
-    About
-  }
-
-  private ShellPage _activePage = ShellPage.Settings;
-  private int _navigationVersion;
-
   // Hotkey-capture plumbing: the outermost apply's outcome inside a
   // capture is what the capture box reacts to; the revert's nested apply
   // (always successful) must not overwrite it.
   private int _captureDepth;
   private SettingsApplyResult? _captureResult;
+
+  private enum MenuPage
+  {
+    None,
+    Settings,
+    Customize,
+    About
+  }
+
+  private MenuPage _activeMenuPage = MenuPage.None;
+
+  /// <summary>Tab waiting to expand once the currently open tab has contracted (tab switching).</summary>
+  private MenuPage _pendingMenuPage = MenuPage.None;
+
+  /// <summary>True while the menu panel's open/close width animation is running.</summary>
+  private bool _menuAnimating;
+
+  /// <summary>True when the current menu animation is closing the panel.</summary>
+  private bool _menuClosing;
+
+  /// <summary>Generation of the current menu animation so a superseded Completed handler cannot clobber a newer one.</summary>
+  private int _menuAnimationVersion;
+
+  /// <summary>True while a page panel (Settings / Customize / About) width animation is running.</summary>
+  private bool _panelAnimating;
+
+  /// <summary>True when the current page panel animation is closing the panel.</summary>
+  private bool _panelClosing;
+
+  /// <summary>Current content-panel width; computed by <see cref="UpdatePanelWidths"/>.</summary>
+  private double _sidePanelWidth = 560;
+
+  /// <summary>Client-area width: panels are arranged inside the window frame, so outer ActualWidth would offset them asymmetrically.</summary>
+  private double ClientWidth => RootGrid.ActualWidth > 0 ? RootGrid.ActualWidth : ActualWidth;
+
+  /// <summary>True when the menu and panels sit side by side (wide enough in either orientation).</summary>
+  private bool IsSideBySideLayout => ClientWidth >= SideBySideMinWidth;
 
   public MainWindow(SettingsViewModel viewModel, ImageSource? icon)
   {
@@ -80,74 +120,89 @@ public partial class MainWindow : Window
       Icon = icon;
     }
 
+    _loadingShell = true;
+    try
+    {
+      foreach (var themeName in ThemeCatalog.ThemeNames)
+      {
+        ThemeCombo.Items.Add(themeName);
+      }
+      ThemeCombo.SelectedItem = ThemeCatalog.DefaultName;
+    }
+    finally
+    {
+      _loadingShell = false;
+    }
+
+    MenuVersionText.Text = AppInfo.VersionText;
+    LoadShellIntoPanel();
+
     // Live-apply through the view model's typed change event: each change
     // carries the area it affects, so the app runs only the relevant work.
     _viewModel.SettingsChanged += OnSettingsChanged;
 
-    SizeChanged += OnSizeChanged;
-    Loaded += OnLoadedForInitialSizing;
-    UpdateCardLayout();
+    SizeChanged += (_, _) => UpdatePanelWidths();
+    Loaded += MainWindow_Loaded;
+
+    ThemeManager.ThemeChanged += ThemeManager_ThemeChanged;
+
+    UpdateMenuButtonState();
+    UpdateMenuTabStates();
   }
 
-  private void OnLoadedForInitialSizing(object sender, RoutedEventArgs e)
+  private void MainWindow_Loaded(object sender, RoutedEventArgs e)
   {
-    // Size the window on first open so the General card (the landing
-    // content) is fully visible without scrolling; a scrollbar still
-    // appears if content is taller than the chosen height.
-    if (_initialSizeApplied)
-    {
-      return;
-    }
-
-    _initialSizeApplied = true;
-    ApplyInitialGeneralHeight();
+    UpdatePanelWidths();
   }
 
-  private void ApplyInitialGeneralHeight()
+  // ---------------------------------------------------------------------
+  // Window / tray plumbing
+  // ---------------------------------------------------------------------
+
+  private void ShowTrayHintOnce()
   {
-    if (_activePage != ShellPage.Settings)
+    if (_trayHintShown) return;
+    _trayHintShown = true;
+    MinimizedToTray?.Invoke();
+  }
+
+  private void HideForMinimizeToTray()
+  {
+    if (_hidingToTray) return;
+    _hidingToTray = true;
+    try
     {
-      return;
-    }
-
-    var area = SystemParameters.WorkArea;
-    if (area.Width <= 0 || area.Height <= 0)
-    {
-      return;
-    }
-
-    GeneralCard.UpdateLayout();
-    var cardHeight = GeneralCard.ActualHeight;
-    if (cardHeight <= 0)
-    {
-      return;
-    }
-
-    var footerHeight = FooterPanel.ActualHeight
-        + FooterPanel.Margin.Top
-        + FooterPanel.Margin.Bottom;
-    var chromeHeight = SystemParameters.WindowCaptionHeight
-        + (SystemParameters.ResizeFrameVerticalBorderWidth * 2)
-        + 4;
-    var needed = ContentHost.Margin.Top
-        + cardHeight
-        + GeneralCard.Margin.Bottom
-        + CardsGrid.Margin.Bottom
-        + footerHeight
-        + chromeHeight;
-    var maxHeight = Math.Max(MinHeight, area.Height);
-    var target = Math.Clamp(Math.Ceiling(needed), MinHeight, maxHeight);
-
-    if (Math.Abs(Height - target) > 1)
-    {
-      Height = target;
-
-      if (_positioned)
+      Hide();
+      if (WindowState == WindowState.Minimized)
       {
-        Left = area.Left + Math.Max(0, (area.Width - Width) / 2);
-        Top = area.Top + Math.Max(0, (area.Height - Height) / 2);
+        WindowState = WindowState.Normal;
       }
     }
+    finally
+    {
+      _hidingToTray = false;
+    }
+
+    ShowTrayHintOnce();
+  }
+
+  /// <summary>Restores the window from the tray and brings it to the front.</summary>
+  public void ShowFromTrayOrActivate()
+  {
+    Show();
+    if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+    Activate();
+    // Briefly force the window forward, then keep the user's Always on top preference.
+    Topmost = true;
+    Topmost = _alwaysOnTop;
+    Focus();
+  }
+
+  /// <summary>Closes the window without the minimize-to-tray behaviour (used by tray Exit).</summary>
+  public void ForceClose()
+  {
+    _forceClose = true;
+    Close();
   }
 
   private void OnSettingsChanged(SettingsChangeArea area)
@@ -168,9 +223,8 @@ public partial class MainWindow : Window
     {
       _captureDepth--;
     }
-  }
 
-  private void OnSizeChanged(object sender, SizeChangedEventArgs e) => UpdateCardLayout();
+  }
 
   /// <summary>
   /// Applies the settings in the given change area and returns the
@@ -201,6 +255,12 @@ public partial class MainWindow : Window
     {
       _loading = false;
     }
+
+    _minimizeToTrayOnMinimize = settings.MinimizeToTrayOnMinimize;
+    _alwaysOnTop = settings.AlwaysOnTop;
+    _theme = ThemeCatalog.Normalize(settings.Theme);
+    Topmost = _alwaysOnTop;
+    LoadShellIntoPanel();
 
     if (!_positioned)
     {
@@ -239,15 +299,20 @@ public partial class MainWindow : Window
         {
           NativeMethods.SetForegroundWindow(handle);
         }
+        Topmost = true;
+        Topmost = _alwaysOnTop;
       }
       catch
       {
         // The window is already visible; activation is best effort.
       }
-    }), System.Windows.Threading.DispatcherPriority.Loaded);
+    }), DispatcherPriority.Loaded);
   }
 
-  public void UpdateSnapshot(SystemSnapshot snapshot) => _viewModel.UpdateSnapshot(snapshot);
+  public void UpdateSnapshot(SystemSnapshot snapshot)
+  {
+    _viewModel.UpdateSnapshot(snapshot);
+  }
 
   /// <summary>Aligns the overlay display dropdown with an external change, e.g. the switch-monitor hotkey.</summary>
   public void SyncMonitorSelection(AppSettings settings) => _viewModel.SyncMonitorSelection(settings);
@@ -261,10 +326,13 @@ public partial class MainWindow : Window
   /// <summary>Aligns the Start-with-Windows checkbox with a background apply result, without re-applying.</summary>
   public void SyncStartWithWindows(bool enabled) => _viewModel.SyncStartWithWindows(enabled);
 
+  /// <summary>Aligns the Show Overlay toggle with the overlay's live visibility (tray/hotkey/startup).</summary>
+  public void SyncOverlayVisible(bool visible) => _viewModel.SyncOverlayVisible(visible);
+
   /// <summary>Disables the Start-with-Windows checkbox while its background update runs.</summary>
   public void SetStartWithWindowsBusy(bool busy) => _viewModel.IsApplyingStartupSetting = busy;
 
-  /// <summary>Shows a non-fatal settings message (e.g. a failed background save) in the footer.</summary>
+  /// <summary>Shows a non-fatal settings message (e.g. a failed background save) in the settings panel.</summary>
   public void ShowSettingsError(string? message) => _viewModel.ErrorMessage = message;
 
   /// <summary>
@@ -272,7 +340,15 @@ public partial class MainWindow : Window
   /// failed apply, without raising a settings change: no re-apply runs and
   /// nothing that never went live gets adopted or persisted.
   /// </summary>
-  public void RestoreSettings(AppSettings settings) => _viewModel.RestoreFrom(settings);
+  public void RestoreSettings(AppSettings settings)
+  {
+    _viewModel.RestoreFrom(settings);
+    _minimizeToTrayOnMinimize = settings.MinimizeToTrayOnMinimize;
+    _alwaysOnTop = settings.AlwaysOnTop;
+    _theme = ThemeCatalog.Normalize(settings.Theme);
+    Topmost = _alwaysOnTop;
+    LoadShellIntoPanel();
+  }
 
   public void HideToTray()
   {
@@ -300,6 +376,23 @@ public partial class MainWindow : Window
     }
   }
 
+  private static void ApplyShellFields(AppSettings settings, bool minimizeToTrayOnMinimize, bool alwaysOnTop, string theme)
+  {
+    settings.MinimizeToTrayOnMinimize = minimizeToTrayOnMinimize;
+    settings.AlwaysOnTop = alwaysOnTop;
+    settings.Theme = theme;
+  }
+
+  private void SaveShellSettings(SettingsChangeArea area)
+  {
+    if (_loading) return;
+
+    var settings = _viewModel.ToSettings();
+    ApplyShellFields(settings, _minimizeToTrayOnMinimize, _alwaysOnTop, _theme);
+    var result = SaveRequested?.Invoke(settings, area) ?? SettingsApplyResult.Success;
+    _viewModel.ErrorMessage = result.IsSuccess ? result.Warning : result.Error;
+  }
+
   private SettingsApplyResult ApplySettingsImmediate(SettingsChangeArea area)
   {
     if (_loading || _viewModel.IsApplyingSuspended)
@@ -308,6 +401,7 @@ public partial class MainWindow : Window
     }
 
     var settings = _viewModel.ToSettings();
+    ApplyShellFields(settings, _minimizeToTrayOnMinimize, _alwaysOnTop, _theme);
     var result = SaveRequested?.Invoke(settings, area) ?? SettingsApplyResult.Success;
 
     if (result.IsSuccess)
@@ -334,13 +428,7 @@ public partial class MainWindow : Window
 
     try
     {
-      var handle = new WindowInteropHelper(this).Handle;
-      var enabled = 1;
-      NativeMethods.DwmSetWindowAttribute(
-          handle,
-          NativeMethods.DWMWA_USE_IMMERSIVE_DARK_MODE,
-          ref enabled,
-          sizeof(int));
+      WindowTheme.ApplyTitleBar(this);
     }
     catch
     {
@@ -492,400 +580,19 @@ public partial class MainWindow : Window
     }
   }
 
-  private void UpdateCardLayout()
-  {
-    // One long column by default; pair the cards into two columns when the
-    // window is wide enough to give each card room beside the side menu,
-    // such as when it is maximized.
-    var useTwoColumns = WindowState == WindowState.Maximized || ActualWidth >= 1160;
-
-    if (useTwoColumns != _twoColumnLayout)
-    {
-      _twoColumnLayout = useTwoColumns;
-
-      if (useTwoColumns)
-      {
-        PlaceCard(GeneralCard, 0, 0, 1, new Thickness(0, 0, 8, 16));
-        PlaceCard(OverlayCard, 0, 1, 1, new Thickness(8, 0, 0, 16));
-        PlaceCard(StatusCard, 1, 0, 2, new Thickness(0, 0, 0, 16));
-      }
-      else
-      {
-        PlaceCard(GeneralCard, 0, 0, 2, new Thickness(0, 0, 0, 16));
-        PlaceCard(OverlayCard, 1, 0, 2, new Thickness(0, 0, 0, 16));
-        PlaceCard(StatusCard, 2, 0, 2, new Thickness(0, 0, 0, 16));
-      }
-
-      UpdateStatusLayout(useTwoColumns);
-    }
-
-    // The preview/editor split adapts continuously while the window resizes.
-    UpdateCustomizeLayout();
-    UpdateCustomizationLayout();
-  }
-
-  private void UpdateCustomizeLayout()
-  {
-    // Side by side once the card area can fit the real-size mockup and a
-    // usable editor beside it; otherwise stack the two cards vertically.
-    var available = CustomizeCards.ActualWidth > 0 && CustomizeCards.IsVisible
-        ? CustomizeCards.ActualWidth
-        : Math.Max(320, ActualWidth - 360);
-    var sideBySide = available >= 780;
-
-    if (sideBySide)
-    {
-      // Both columns size to content: the cards stay at their natural
-      // (mockup / editor) size instead of expanding to fill the sector.
-      CustomizePreviewColumn.Width = GridLength.Auto;
-      CustomizeEditingColumn.Width = GridLength.Auto;
-      CustomizePreviewRow.Height = GridLength.Auto;
-      CustomizeEditingRow.Height = new GridLength(0);
-
-      Grid.SetRow(PreviewCard, 0);
-      Grid.SetColumn(PreviewCard, 0);
-      Grid.SetColumnSpan(PreviewCard, 1);
-      PreviewCard.Margin = new Thickness(0, 0, 8, 0);
-      PreviewCard.HorizontalAlignment = HorizontalAlignment.Left;
-      PreviewCard.VerticalAlignment = VerticalAlignment.Top;
-
-      Grid.SetRow(EditingCard, 0);
-      Grid.SetColumn(EditingCard, 1);
-      Grid.SetColumnSpan(EditingCard, 1);
-      EditingCard.Margin = new Thickness(8, 0, 0, 0);
-      EditingCard.HorizontalAlignment = HorizontalAlignment.Left;
-      EditingCard.VerticalAlignment = VerticalAlignment.Top;
-    }
-    else
-    {
-      CustomizePreviewColumn.Width = new GridLength(1, GridUnitType.Star);
-      CustomizeEditingColumn.Width = new GridLength(0);
-      CustomizePreviewRow.Height = GridLength.Auto;
-      CustomizeEditingRow.Height = GridLength.Auto;
-
-      Grid.SetRow(PreviewCard, 0);
-      Grid.SetColumn(PreviewCard, 0);
-      Grid.SetColumnSpan(PreviewCard, 2);
-      PreviewCard.Margin = new Thickness(0, 0, 0, 8);
-      PreviewCard.HorizontalAlignment = HorizontalAlignment.Left;
-      PreviewCard.VerticalAlignment = VerticalAlignment.Top;
-
-      Grid.SetRow(EditingCard, 1);
-      Grid.SetColumn(EditingCard, 0);
-      Grid.SetColumnSpan(EditingCard, 2);
-      EditingCard.Margin = new Thickness(0);
-      EditingCard.HorizontalAlignment = HorizontalAlignment.Left;
-      EditingCard.VerticalAlignment = VerticalAlignment.Top;
-    }
-  }
-
-  private void UpdateCustomizationLayout()
-  {
-    // Keep the Overlay items, Preview and Editing cards responsive: sit them
-    // side by side when there is room, otherwise stack them vertically.
-    var available = CustomizationCardsGrid.ActualWidth > 0 && CustomizationCardsGrid.IsVisible
-        ? CustomizationCardsGrid.ActualWidth
-        : Math.Max(320, ActualWidth - 260);
-    var sideBySide = available >= 620;
-
-    if (sideBySide)
-    {
-      CustomizationLeftColumn.Width = new GridLength(260);
-      CustomizationRightColumn.Width = new GridLength(1, GridUnitType.Star);
-      CustomizationRow0.Height = GridLength.Auto;
-      CustomizationRow1.Height = new GridLength(0);
-
-      Grid.SetRow(OverlayItemsCard, 0);
-      Grid.SetColumn(OverlayItemsCard, 0);
-      Grid.SetColumnSpan(OverlayItemsCard, 1);
-      OverlayItemsCard.Margin = new Thickness(0, 0, 8, 0);
-      OverlayItemsCard.VerticalAlignment = VerticalAlignment.Top;
-      OverlayItemsCard.MaxHeight = double.PositiveInfinity;
-
-      Grid.SetRow(CustomizeCards, 0);
-      Grid.SetColumn(CustomizeCards, 1);
-      Grid.SetColumnSpan(CustomizeCards, 1);
-      CustomizeCards.Margin = new Thickness(8, 0, 0, 8);
-      CustomizeCards.VerticalAlignment = VerticalAlignment.Top;
-    }
-    else
-    {
-      CustomizationLeftColumn.Width = new GridLength(1, GridUnitType.Star);
-      CustomizationRightColumn.Width = new GridLength(0);
-      CustomizationRow0.Height = GridLength.Auto;
-      CustomizationRow1.Height = GridLength.Auto;
-
-      Grid.SetRow(OverlayItemsCard, 0);
-      Grid.SetColumn(OverlayItemsCard, 0);
-      Grid.SetColumnSpan(OverlayItemsCard, 2);
-      OverlayItemsCard.Margin = new Thickness(0, 0, 0, 8);
-      OverlayItemsCard.VerticalAlignment = VerticalAlignment.Top;
-      OverlayItemsCard.MaxHeight = double.PositiveInfinity;
-
-      Grid.SetRow(CustomizeCards, 1);
-      Grid.SetColumn(CustomizeCards, 0);
-      Grid.SetColumnSpan(CustomizeCards, 2);
-      CustomizeCards.Margin = new Thickness(0);
-      CustomizeCards.VerticalAlignment = VerticalAlignment.Top;
-    }
-
-    // Cap the overlay items list height to the editing card so it scrolls
-    // instead of growing taller than the biggest card.
-    if (sideBySide && EditingCard.ActualHeight > 0)
-    {
-      OverlayItemsCard.MaxHeight = EditingCard.ActualHeight;
-      OverlayItemsList.MaxHeight = Math.Max(60, EditingCard.ActualHeight - 70);
-    }
-    else
-    {
-      OverlayItemsCard.MaxHeight = double.PositiveInfinity;
-      OverlayItemsList.MaxHeight = double.PositiveInfinity;
-    }
-  }
-
-  private void CustomizeCards_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateCustomizeLayout();
-
-  private void CustomizationCardsGrid_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateCustomizationLayout();
-
-  private void EditingCard_SizeChanged(object sender, SizeChangedEventArgs e)
-  {
-    var sideBySide = !CustomizationRow1.Height.IsAuto;
-    if (sideBySide && EditingCard.ActualHeight > 0)
-    {
-      OverlayItemsCard.MaxHeight = EditingCard.ActualHeight;
-      OverlayItemsList.MaxHeight = Math.Max(60, EditingCard.ActualHeight - 70);
-    }
-  }
-
-  private void Nav_Checked(object sender, RoutedEventArgs e)
-  {
-    if (!IsLoaded || ContentHost is null || sender is not RadioButton { Tag: string tag })
-    {
-      return;
-    }
-
-    var page = tag switch
-    {
-      "Customize" => ShellPage.Customize,
-      "About" => ShellPage.About,
-      _ => ShellPage.Settings
-    };
-
-    NavigateTo(page);
-  }
-
-  private FrameworkElement GetPage(ShellPage page) => page switch
-  {
-    ShellPage.Customize => CustomizePage,
-    ShellPage.About => AboutPage,
-    _ => SettingsPage
-  };
-
-  private static TranslateTransform EnsureTranslate(UIElement element)
-  {
-    if (element.RenderTransform is TranslateTransform existing)
-    {
-      return existing;
-    }
-
-    var transform = new TranslateTransform();
-    element.RenderTransform = transform;
-    return transform;
-  }
-
-  private void NavigateTo(ShellPage page)
-  {
-    if (page == _activePage)
-    {
-      return;
-    }
-
-    var version = ++_navigationVersion;
-    var direction = page > _activePage ? 1 : -1;
-    var outgoing = GetPage(_activePage);
-    var incoming = GetPage(page);
-    var pages = new[] { SettingsPage, CustomizePage, AboutPage };
-
-    // Cancel any in-flight animations so rapid tab clicks never leave a
-    // page half-visible or stuck off-screen.
-    foreach (var candidate in pages)
-    {
-      candidate.BeginAnimation(OpacityProperty, null);
-      EnsureTranslate(candidate).BeginAnimation(TranslateTransform.XProperty, null);
-    }
-
-    foreach (var candidate in pages)
-    {
-      if (!ReferenceEquals(candidate, outgoing) && !ReferenceEquals(candidate, incoming))
-      {
-        candidate.Visibility = Visibility.Collapsed;
-        candidate.Opacity = 1;
-        candidate.IsHitTestVisible = true;
-        EnsureTranslate(candidate).X = 0;
-      }
-    }
-
-    _activePage = page;
-
-    if (outgoing.Visibility != Visibility.Visible)
-    {
-      outgoing.Visibility = Visibility.Collapsed;
-      outgoing.Opacity = 1;
-      EnsureTranslate(outgoing).X = 0;
-      incoming.Visibility = Visibility.Visible;
-      incoming.Opacity = 1;
-      incoming.IsHitTestVisible = true;
-      EnsureTranslate(incoming).X = 0;
-      RefreshPageLayout(page);
-      return;
-    }
-
-    var outgoingTransform = EnsureTranslate(outgoing);
-    var incomingTransform = EnsureTranslate(incoming);
-
-    outgoing.Visibility = Visibility.Visible;
-    outgoing.Opacity = 1;
-    outgoing.IsHitTestVisible = false;
-    outgoingTransform.X = 0;
-
-    incoming.Visibility = Visibility.Visible;
-    incoming.Opacity = 0;
-    incoming.IsHitTestVisible = false;
-    incomingTransform.X = 36 * direction;
-
-    var outDuration = TimeSpan.FromMilliseconds(130);
-    var slideOut = new DoubleAnimation(0, -28 * direction, outDuration)
-    {
-      EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
-    };
-    var fadeOut = new DoubleAnimation(1, 0, outDuration)
-    {
-      EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
-    };
-
-    fadeOut.Completed += (_, _) =>
-    {
-      if (version != _navigationVersion)
-      {
-        return;
-      }
-
-      outgoing.Visibility = Visibility.Collapsed;
-      outgoing.Opacity = 1;
-      outgoing.IsHitTestVisible = true;
-      outgoingTransform.X = 0;
-
-      incoming.IsHitTestVisible = true;
-      RefreshPageLayout(page);
-
-      var inDuration = TimeSpan.FromMilliseconds(180);
-      var fadeIn = new DoubleAnimation(0, 1, inDuration)
-      {
-        EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-      };
-      var slideIn = new DoubleAnimation(incomingTransform.X, 0, inDuration)
-      {
-        EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-      };
-
-      incoming.BeginAnimation(OpacityProperty, fadeIn);
-      incomingTransform.BeginAnimation(TranslateTransform.XProperty, slideIn);
-    };
-
-    outgoingTransform.BeginAnimation(TranslateTransform.XProperty, slideOut);
-    outgoing.BeginAnimation(OpacityProperty, fadeOut);
-  }
-
-  private void RefreshPageLayout(ShellPage page)
-  {
-    if (page == ShellPage.Customize)
-    {
-      // The Customize page becomes measurable only once visible, so let
-      // its responsive layout pick the right arrangement now.
-      UpdateCustomizeLayout();
-      UpdateCustomizationLayout();
-    }
-    else if (page == ShellPage.Settings && !_initialSizeApplied)
-    {
-      // Layout pass for the default landing page.
-      UpdateCardLayout();
-    }
-  }
-
-  private void UpdateStatusLayout(bool useTwoColumns)
-  {
-    // The Status card is half width in the two-column layout, so stack its
-    // panels there. A full-width card shows them side by side instead.
-    if (useTwoColumns)
-    {
-      Grid.SetRow(StatusMetricsPanel, 0);
-      Grid.SetColumn(StatusMetricsPanel, 0);
-      Grid.SetColumnSpan(StatusMetricsPanel, 2);
-      StatusMetricsPanel.Margin = new Thickness(0);
-
-      Grid.SetRow(StatusSensorPanel, 1);
-      Grid.SetColumn(StatusSensorPanel, 0);
-      Grid.SetColumnSpan(StatusSensorPanel, 2);
-      StatusSensorPanel.BorderThickness = new Thickness(0, 1, 0, 0);
-      StatusSensorPanel.Padding = new Thickness(0, 14, 0, 0);
-      StatusSensorPanel.Margin = new Thickness(0, 14, 0, 0);
-    }
-    else
-    {
-      Grid.SetRow(StatusMetricsPanel, 0);
-      Grid.SetColumn(StatusMetricsPanel, 0);
-      Grid.SetColumnSpan(StatusMetricsPanel, 1);
-      StatusMetricsPanel.Margin = new Thickness(0, 0, 24, 0);
-
-      Grid.SetRow(StatusSensorPanel, 0);
-      Grid.SetColumn(StatusSensorPanel, 1);
-      Grid.SetColumnSpan(StatusSensorPanel, 1);
-      StatusSensorPanel.BorderThickness = new Thickness(1, 0, 0, 0);
-      StatusSensorPanel.Padding = new Thickness(24, 0, 0, 0);
-      StatusSensorPanel.Margin = new Thickness(0);
-    }
-  }
-
-  private static void PlaceCard(
-      FrameworkElement card,
-      int row,
-      int column,
-      int columnSpan,
-      Thickness margin)
-  {
-    Grid.SetRow(card, row);
-    Grid.SetColumn(card, column);
-    Grid.SetColumnSpan(card, columnSpan);
-    card.Margin = margin;
-  }
-
   protected override void OnStateChanged(EventArgs e)
   {
     base.OnStateChanged(e);
 
-    if (WindowState == WindowState.Minimized)
+    if (WindowState == WindowState.Minimized && _minimizeToTrayOnMinimize && !_hidingToTray)
     {
-      HideToTray();
-      return;
+      HideForMinimizeToTray();
     }
-
-    UpdateCardLayout();
   }
 
-  protected override void OnClosed(EventArgs e)
+  protected override void OnClosing(CancelEventArgs e)
   {
-    // Detach from the long-lived view model so a closed window's handlers
-    // cannot keep it (or fire applies) alive.
-    _viewModel.SettingsChanged -= OnSettingsChanged;
-    SizeChanged -= OnSizeChanged;
-    Loaded -= OnLoadedForInitialSizing;
-
-    base.OnClosed(e);
-  }
-
-  protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
-  {
-    if (AllowClose)
+    if (AllowClose || _forceClose)
     {
       base.OnClosing(e);
       return;
@@ -895,7 +602,16 @@ public partial class MainWindow : Window
 
     if (_viewModel.MinimizeOnClose)
     {
-      HideToTray();
+      // Tray on minimize enabled: closing hides to the tray as well.
+      // Otherwise only minimize-on-close is enabled: minimize to the taskbar.
+      if (_minimizeToTrayOnMinimize)
+      {
+        HideToTray();
+      }
+      else
+      {
+        WindowState = WindowState.Minimized;
+      }
       return;
     }
 
@@ -903,22 +619,600 @@ public partial class MainWindow : Window
     Dispatcher.BeginInvoke(new Action(() => ExitRequested?.Invoke()));
   }
 
-  private void Close_Click(object sender, RoutedEventArgs e) => Close();
-
-  private void ResetAll_Click(object sender, RoutedEventArgs e)
+  protected override void OnClosed(EventArgs e)
   {
-    var confirmed = MessageBox.Show(
-        this,
-        "Reset all settings to defaults?\n\nThis restores the overlay display, position, colours, hotkeys, and startup options, and cannot be undone.",
-        "System Monitor",
-        MessageBoxButton.YesNo,
-        MessageBoxImage.Question);
+    // Detach from the long-lived view model so a closed window's handlers
+    // cannot keep it (or fire applies) alive.
+    _viewModel.SettingsChanged -= OnSettingsChanged;
+    ThemeManager.ThemeChanged -= ThemeManager_ThemeChanged;
 
-    if (confirmed == MessageBoxResult.Yes)
+    base.OnClosed(e);
+  }
+
+  // ---------------------------------------------------------------------
+  // Menu panel animation
+  // ---------------------------------------------------------------------
+
+  /// <summary>Target width the menu panel expands to (322px sidebar, or the full client width in narrow layout).</summary>
+  private double MenuPanelTargetWidth()
+  {
+    var width = IsSideBySideLayout ? MenuSidebarWidth : ClientWidth;
+    return width > 0 ? width : MenuSidebarWidth;
+  }
+
+  private void MenuBtn_Click(object sender, RoutedEventArgs e)
+  {
+    // Ignore clicks while the slide animation is running so rapid repeated clicks
+    // cannot restart or conflict with the in-flight width animation.
+    if (_menuAnimating) return;
+
+    if (MenuPanel.Visibility == Visibility.Visible)
     {
-      _viewModel.ResetToDefaults();
+      CloseMenuAndSettings();
+      return;
+    }
+
+    // Opening the menu only slides the sidebar in; a tab opens when the user picks it.
+    ShowMenuPanel();
+    UpdateMenuButtonState();
+    UpdateMenuTabStates();
+  }
+
+  /// <summary>Shows the menu panel with a leftward width slide (0 → sidebar/page width, EaseOut, 180 ms).</summary>
+  private void ShowMenuPanel(bool animate = true, Action? onShown = null)
+  {
+    if (MenuPanel.Visibility == Visibility.Visible && !_menuClosing)
+    {
+      onShown?.Invoke();
+      return;
+    }
+
+    var version = ++_menuAnimationVersion;
+    var targetWidth = MenuPanelTargetWidth();
+    if (!animate)
+    {
+      _menuAnimating = false;
+      _menuClosing = false;
+      MenuPanel.BeginAnimation(WidthProperty, null);
+      MenuPanel.Width = targetWidth;
+      MenuPanel.Visibility = Visibility.Visible;
+      onShown?.Invoke();
+      return;
+    }
+
+    _menuAnimating = true;
+    _menuClosing = false;
+    MenuPanel.BeginAnimation(WidthProperty, null);
+    MenuPanel.Width = 0;
+    MenuPanel.Visibility = Visibility.Visible;
+    var showAnimation = new DoubleAnimation(0, targetWidth, TimeSpan.FromMilliseconds(180))
+    {
+      EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+    };
+    showAnimation.Completed += (_, _) =>
+    {
+      if (version != _menuAnimationVersion) return;
+      _menuAnimating = false;
+      _menuClosing = false;
+      MenuPanel.BeginAnimation(WidthProperty, null);
+      MenuPanel.Width = MenuPanelTargetWidth();
+      UpdateMenuButtonState();
+      onShown?.Invoke();
+    };
+    MenuPanel.BeginAnimation(WidthProperty, showAnimation);
+  }
+
+  /// <summary>Hides the menu panel with a rightward width slide (ActualWidth → 0, EaseIn, 150 ms), then collapses it.</summary>
+  private void HideMenuPanel(bool animate = true)
+  {
+    if (MenuPanel.Visibility != Visibility.Visible) return;
+
+    if (!animate)
+    {
+      _menuAnimationVersion++;
+      _menuAnimating = false;
+      _menuClosing = false;
+      MenuPanel.BeginAnimation(WidthProperty, null);
+      MenuPanel.Width = MenuPanelTargetWidth();
+      MenuPanel.Visibility = Visibility.Collapsed;
+      UpdateMenuButtonState();
+      return;
+    }
+
+    // Already sliding out: let that animation finish instead of restarting it.
+    if (_menuAnimating && _menuClosing) return;
+
+    var currentWidth = MenuPanel.ActualWidth > 0 ? MenuPanel.ActualWidth : MenuPanel.Width;
+    if (double.IsNaN(currentWidth) || currentWidth <= 0) currentWidth = MenuPanelTargetWidth();
+    var version = ++_menuAnimationVersion;
+    _menuAnimating = true;
+    _menuClosing = true;
+    var hideAnimation = new DoubleAnimation(currentWidth, 0, TimeSpan.FromMilliseconds(150))
+    {
+      EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
+    };
+    hideAnimation.Completed += (_, _) =>
+    {
+      if (version != _menuAnimationVersion) return;
+      _menuAnimating = false;
+      _menuClosing = false;
+      MenuPanel.BeginAnimation(WidthProperty, null);
+      MenuPanel.Width = MenuPanelTargetWidth();
+      MenuPanel.Visibility = Visibility.Collapsed;
+      UpdateMenuButtonState();
+    };
+    MenuPanel.BeginAnimation(WidthProperty, hideAnimation);
+  }
+
+  /// <summary>Shows the menu panel if it is hidden (or still sliding out) for a direct tab/panel open path.</summary>
+  private void ShowMenuPanelIfHidden()
+  {
+    if (MenuPanel.Visibility == Visibility.Visible && !_menuClosing) return;
+    ShowMenuPanel();
+  }
+
+  private void CloseMenuAndSettings()
+  {
+    CancelPendingPanelShow();
+
+    // Two-tier retraction: when a page panel is expanded it contracts first, and only
+    // once it has fully retracted does the menu itself slide away. With no panel open
+    // the menu closes straight away.
+    Action closeMenu = () => HideMenuPanel(animate: true);
+    switch (_activeMenuPage)
+    {
+      case MenuPage.Settings: HideSettingsPanel(animate: true, onHidden: closeMenu); break;
+      case MenuPage.Customize: HideCustomizePanel(animate: true, onHidden: closeMenu); break;
+      case MenuPage.About: HideAboutPanel(animate: true, onHidden: closeMenu); break;
+      default: closeMenu(); break;
+    }
+
+    UpdateMenuTabStates();
+  }
+
+  /// <summary>The header menu button stays in place while the menu is open, shown bright/highlighted.</summary>
+  private void UpdateMenuButtonState()
+  {
+    var open = MenuPanel.Visibility == Visibility.Visible;
+    MenuBtn.Background = (Brush)FindResource(open ? "AccentBrush" : "CardHoverBrush");
+    MenuBtn.Foreground = (Brush)FindResource(open ? "AccentForegroundBrush" : "TextBrush");
+    MenuBtn.FontWeight = open ? FontWeights.SemiBold : FontWeights.Normal;
+  }
+
+  /// <summary>Highlights the menu tab whose page is currently open.</summary>
+  private void UpdateMenuTabStates()
+  {
+    ApplyMenuTabState(SettingsTab, _activeMenuPage == MenuPage.Settings,
+        "TabSettingsBrush", "TabSettingsBorderBrush");
+    ApplyMenuTabState(CustomizeTab, _activeMenuPage == MenuPage.Customize,
+        "TabStatusBrush", "TabStatusBorderBrush");
+    ApplyMenuTabState(AboutTab, _activeMenuPage == MenuPage.About,
+        "TabAboutBrush", "TabAboutBorderBrush");
+  }
+
+  private void ApplyMenuTabState(Button tab, bool active, string activeBackgroundKey, string activeBorderKey)
+  {
+    tab.Background = (Brush)FindResource(active ? activeBackgroundKey : "TabInactiveBrush");
+    tab.BorderBrush = active ? (Brush)FindResource(activeBorderKey) : Brushes.Transparent;
+    tab.Foreground = (Brush)FindResource(active ? "TextBrush" : "LabelBrush");
+  }
+
+  /// <summary>Re-applies code-set theme colours after a theme switch.</summary>
+  private void ThemeManager_ThemeChanged()
+  {
+    if (!Dispatcher.CheckAccess())
+    {
+      Dispatcher.BeginInvoke(new Action(ThemeManager_ThemeChanged));
+      return;
+    }
+
+    UpdateMenuButtonState();
+    UpdateMenuTabStates();
+  }
+
+  // ---------------------------------------------------------------------
+  // Page panel animation (Settings / Customize / About)
+  // ---------------------------------------------------------------------
+
+  /// <summary>
+  /// Layout modes. When the window is wide enough the menu keeps its fixed sidebar width
+  /// and a content panel fills the space to its left. Narrower windows fall back to
+  /// full-width pages so the content stays readable, with the tab-header ✕ returning to the menu.
+  /// </summary>
+  private void UpdatePanelWidths()
+  {
+    var clientWidth = ClientWidth;
+    if (clientWidth <= 0) return;
+
+    var sideBySide = IsSideBySideLayout;
+    var menuWidth = sideBySide ? MenuSidebarWidth : clientWidth;
+    // While the menu's width is animating, let the animation own MenuPanel.Width and
+    // lay the content panels out against the logical target width instead of the
+    // intermediate animated value.
+    if (!_menuAnimating)
+    {
+      MenuPanel.Width = menuWidth;
+    }
+
+    if (sideBySide)
+    {
+      _sidePanelWidth = Math.Max(0, clientWidth - menuWidth);
+      var menuOffset = new Thickness(0, 0, menuWidth, 0);
+      SettingsPanel.Margin = menuOffset;
+      CustomizePanel.Margin = menuOffset;
+      AboutPanel.Margin = menuOffset;
+    }
+    else
+    {
+      _sidePanelWidth = clientWidth;
+      SettingsPanel.Margin = new Thickness(0);
+      CustomizePanel.Margin = new Thickness(0);
+      AboutPanel.Margin = new Thickness(0);
+    }
+
+    SettingsPanel.Width = _sidePanelWidth;
+    CustomizePanel.Width = _sidePanelWidth;
+    AboutPanel.Width = _sidePanelWidth;
+  }
+
+  private void MenuSettings_Click(object sender, RoutedEventArgs e)
+  {
+    if (IsMenuPageOpen(MenuPage.Settings))
+    {
+      CloseSettings_Click(sender, e);
+      return;
+    }
+
+    ShowMenuPage(MenuPage.Settings);
+  }
+
+  private void MenuCustomize_Click(object sender, RoutedEventArgs e)
+  {
+    if (IsMenuPageOpen(MenuPage.Customize))
+    {
+      CloseCustomize_Click(sender, e);
+      return;
+    }
+
+    ShowMenuPage(MenuPage.Customize);
+  }
+
+  private void MenuAbout_Click(object sender, RoutedEventArgs e)
+  {
+    if (IsMenuPageOpen(MenuPage.About))
+    {
+      CloseAbout_Click(sender, e);
+      return;
+    }
+
+    ShowMenuPage(MenuPage.About);
+  }
+
+  private void CloseSettings_Click(object sender, RoutedEventArgs e)
+  {
+    CancelPendingPanelShow();
+    HideSettingsPanel(animate: true, onHidden: ShowPendingPanel);
+  }
+
+  private void CloseCustomize_Click(object sender, RoutedEventArgs e)
+  {
+    CancelPendingPanelShow();
+    HideCustomizePanel(animate: true, onHidden: ShowPendingPanel);
+  }
+
+  private void CloseAbout_Click(object sender, RoutedEventArgs e)
+  {
+    CancelPendingPanelShow();
+    HideAboutPanel(animate: true, onHidden: ShowPendingPanel);
+  }
+
+  /// <summary>
+  /// Esc closes the open menu page (mirroring its header ✕ button) or, when no page is
+  /// open, closes the menu itself.
+  /// </summary>
+  private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
+  {
+    if (e.Key != Key.Escape) return;
+
+    // A dropdown consumes the first Esc to close itself before the page closes.
+    if (ThemeCombo.IsDropDownOpen || Keyboard.FocusedElement is ComboBox { IsDropDownOpen: true })
+    {
+      return;
+    }
+
+    if (_activeMenuPage == MenuPage.None)
+    {
+      var hadPendingPage = _pendingMenuPage != MenuPage.None;
+      if (hadPendingPage) CancelPendingPanelShow();
+
+      if (MenuPanel.Visibility == Visibility.Visible && !_menuClosing)
+      {
+        CloseMenuAndSettings();
+        e.Handled = true;
+      }
+      else if (hadPendingPage)
+      {
+        e.Handled = true;
+      }
+
+      return;
+    }
+
+    e.Handled = true;
+    switch (_activeMenuPage)
+    {
+      case MenuPage.Settings: CloseSettings_Click(this, e); break;
+      case MenuPage.Customize: CloseCustomize_Click(this, e); break;
+      case MenuPage.About: CloseAbout_Click(this, e); break;
     }
   }
+
+  /// <summary>Drops a deferred tab show (superseded by a direct show, a tab ✕, or closing the menu).</summary>
+  private void CancelPendingPanelShow()
+  {
+    _pendingMenuPage = MenuPage.None;
+  }
+
+  /// <summary>Expands the tab deferred by a tab switch, once the previous tab has fully contracted.</summary>
+  private void ShowPendingPanel()
+  {
+    var page = _pendingMenuPage;
+    CancelPendingPanelShow();
+    if (page == MenuPage.None) return;
+    OpenPanel(page);
+  }
+
+  private void ShowMenuPage(MenuPage page)
+  {
+    if (_activeMenuPage == page) return;
+    if (IsMenuPageOpen(page)) return;
+
+    // A panel is still sliding out: remember the latest selection and open it once done.
+    if (_panelAnimating && _panelClosing)
+    {
+      _pendingMenuPage = page;
+      return;
+    }
+
+    if (_activeMenuPage != MenuPage.None)
+    {
+      _pendingMenuPage = page;
+      switch (_activeMenuPage)
+      {
+        case MenuPage.Settings: HideSettingsPanel(animate: true, onHidden: ShowPendingPanel); break;
+        case MenuPage.Customize: HideCustomizePanel(animate: true, onHidden: ShowPendingPanel); break;
+        case MenuPage.About: HideAboutPanel(animate: true, onHidden: ShowPendingPanel); break;
+      }
+      return;
+    }
+
+    CancelPendingPanelShow();
+    OpenPanel(page);
+  }
+
+  private void OpenPanel(MenuPage page)
+  {
+    CancelPendingPanelShow();
+
+    HideSettingsPanel(animate: false);
+    HideCustomizePanel(animate: false);
+    HideAboutPanel(animate: false);
+
+    if (page == MenuPage.Settings)
+    {
+      LoadShellIntoPanel();
+    }
+
+    _activeMenuPage = page;
+    UpdatePanelWidths();
+
+    // Opens anchored to the menu's left edge and expands leftwards.
+    ShowMenuPanelIfHidden();
+    var panel = PanelFor(page);
+    if (panel is null) return;
+
+    panel.Visibility = Visibility.Visible;
+    _panelAnimating = true;
+    _panelClosing = false;
+    var showAnimation = new DoubleAnimation(0, _sidePanelWidth, TimeSpan.FromMilliseconds(180))
+    {
+      EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+    };
+    // Detach on completion: a held animation value would mask later Width
+    // assignments, so the panel would stay frozen at its open-time width.
+    showAnimation.Completed += (_, _) =>
+    {
+      _panelAnimating = false;
+      _panelClosing = false;
+      panel.BeginAnimation(WidthProperty, null);
+      panel.Width = _sidePanelWidth;
+    };
+    panel.BeginAnimation(WidthProperty, showAnimation);
+    UpdateMenuButtonState();
+    UpdateMenuTabStates();
+  }
+
+  private Border? PanelFor(MenuPage page) => page switch
+  {
+    MenuPage.Settings => SettingsPanel,
+    MenuPage.Customize => CustomizePanel,
+    MenuPage.About => AboutPanel,
+    _ => null
+  };
+
+  /// <summary>True when the menu item for <paramref name="page"/> is currently open.</summary>
+  private bool IsMenuPageOpen(MenuPage page) =>
+      _activeMenuPage == page || PanelFor(page)?.Visibility == Visibility.Visible;
+
+  private void HideSettingsPanel(bool animate = true, Action? onHidden = null) =>
+      HidePanel(SettingsPanel, MenuPage.Settings, animate, onHidden);
+
+  private void HideCustomizePanel(bool animate = true, Action? onHidden = null) =>
+      HidePanel(CustomizePanel, MenuPage.Customize, animate, onHidden);
+
+  private void HideAboutPanel(bool animate = true, Action? onHidden = null) =>
+      HidePanel(AboutPanel, MenuPage.About, animate, onHidden);
+
+  private void HidePanel(Border panel, MenuPage page, bool animate, Action? onHidden)
+  {
+    if (_activeMenuPage == page)
+    {
+      _activeMenuPage = MenuPage.None;
+      UpdateMenuTabStates();
+    }
+
+    if (panel.Visibility != Visibility.Visible)
+    {
+      onHidden?.Invoke();
+      return;
+    }
+
+    if (!animate)
+    {
+      _panelAnimating = false;
+      _panelClosing = false;
+      panel.BeginAnimation(WidthProperty, null);
+      panel.Width = _sidePanelWidth;
+      panel.Visibility = Visibility.Collapsed;
+      onHidden?.Invoke();
+      return;
+    }
+
+    // Already sliding out: let that animation finish instead of restarting it.
+    if (_panelAnimating && _panelClosing)
+    {
+      return;
+    }
+
+    _panelAnimating = true;
+    _panelClosing = true;
+    var animation = new DoubleAnimation(panel.ActualWidth, 0, TimeSpan.FromMilliseconds(150))
+    {
+      EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
+    };
+    animation.Completed += (_, _) =>
+    {
+      panel.Visibility = Visibility.Collapsed;
+      panel.BeginAnimation(WidthProperty, null);
+      panel.Width = _sidePanelWidth;
+      _panelAnimating = false;
+      _panelClosing = false;
+      onHidden?.Invoke();
+    };
+    panel.BeginAnimation(WidthProperty, animation);
+  }
+
+  // ---------------------------------------------------------------------
+  // Settings page
+  // ---------------------------------------------------------------------
+
+  private void LoadShellIntoPanel()
+  {
+    _loadingShell = true;
+    try
+    {
+      MinimizeToTrayCheck.IsChecked = _minimizeToTrayOnMinimize;
+      AlwaysOnTopCheck.IsChecked = _alwaysOnTop;
+      var normalized = ThemeCatalog.Normalize(_theme);
+      _theme = normalized;
+      string? match = null;
+      foreach (var name in ThemeCatalog.ThemeNames)
+      {
+        if (string.Equals(name, normalized, StringComparison.OrdinalIgnoreCase))
+        {
+          match = name;
+          break;
+        }
+      }
+      ThemeCombo.SelectedItem = match ?? ThemeCatalog.DefaultName;
+    }
+    finally
+    {
+      _loadingShell = false;
+    }
+  }
+
+  private void BehaviorCheck_Changed(object sender, RoutedEventArgs e)
+  {
+    if (_loading || _loadingShell) return;
+
+    var minimizeToTray = MinimizeToTrayCheck.IsChecked == true;
+    var alwaysOnTop = AlwaysOnTopCheck.IsChecked == true;
+    if (minimizeToTray == _minimizeToTrayOnMinimize && alwaysOnTop == _alwaysOnTop) return;
+
+    _minimizeToTrayOnMinimize = minimizeToTray;
+    _alwaysOnTop = alwaysOnTop;
+    Topmost = _alwaysOnTop;
+    SaveShellSettings(SettingsChangeArea.General);
+  }
+
+  private void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+  {
+    if (_loading || _loadingShell) return;
+    if (ThemeCombo.SelectedItem is not string selected) return;
+
+    var normalized = ThemeCatalog.Normalize(selected);
+    if (string.Equals(normalized, _theme, StringComparison.OrdinalIgnoreCase)) return;
+
+    _theme = normalized;
+    ThemeManager.Apply(_theme);
+    SaveShellSettings(SettingsChangeArea.Appearance);
+  }
+
+  private void RestoreSettingsDefaults_Click(object sender, RoutedEventArgs e)
+  {
+    if (!ConfirmDialog.Show(
+            this,
+            "Restore all defaults?",
+            "This will reset startup, tray, window, theme, overlay, hotkeys and colours to their defaults."))
+    {
+      return;
+    }
+
+    _minimizeToTrayOnMinimize = false;
+    _alwaysOnTop = false;
+    _theme = ThemeCatalog.DefaultName;
+    Topmost = false;
+
+    StartupManager.Apply(false);
+    ThemeManager.Apply(_theme);
+    LoadShellIntoPanel();
+
+    _viewModel.ResetToDefaults();
+  }
+
+  private void RestoreCustomizeDefaults_Click(object sender, RoutedEventArgs e)
+  {
+    if (!ConfirmDialog.Show(
+            this,
+            "Restore customization defaults?",
+            "This restores the overlay display, position, colours, items and hotkeys, and resets startup and window options to their defaults."))
+    {
+      return;
+    }
+
+    _minimizeToTrayOnMinimize = false;
+    _alwaysOnTop = false;
+    _theme = ThemeCatalog.DefaultName;
+    Topmost = false;
+
+    StartupManager.Apply(false);
+    ThemeManager.Apply(_theme);
+    LoadShellIntoPanel();
+
+    _viewModel.ResetToDefaults();
+  }
+
+  // ---------------------------------------------------------------------
+  // Content host actions
+  // ---------------------------------------------------------------------
+
+  private void RestartElevated_Click(object sender, RoutedEventArgs e) =>
+      RestartElevatedRequested?.Invoke();
+
+  // ---------------------------------------------------------------------
+  // Customization page
+  // ---------------------------------------------------------------------
 
   private void GlobalColorSquare_Click(object sender, RoutedEventArgs e)
   {
@@ -1179,9 +1473,6 @@ public partial class MainWindow : Window
   {
     _viewModel.SetPositionHotkey(HotkeyDefaults.PositionSwitchModifiers, HotkeyDefaults.PositionSwitchVirtualKey);
   }
-
-  private void RestartElevated_Click(object sender, RoutedEventArgs e) =>
-      RestartElevatedRequested?.Invoke();
 
   private void HotkeyBox_GotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) =>
       ((TextBox)sender).SelectAll();

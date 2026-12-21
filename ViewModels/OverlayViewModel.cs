@@ -113,7 +113,17 @@ public sealed class OverlayViewModel : ObservableObject
     _fpsHistory.Clear();
     _updatesWithoutFps = 0;
 
-    foreach (var value in new double[] { 118, 124, 132, 128, 136, 142, 138, 144, 141, 148, 144, 146 })
+    // A full-width sample series with realistic frame-rate fluctuation so the
+    // mockup graph reads as a real chart rather than a short tail segment.
+    foreach (var value in new double[]
+    {
+      138, 141, 144, 146, 143, 139, 136, 140,
+      145, 148, 151, 149, 146, 142, 139, 137,
+      141, 145, 147, 150, 152, 149, 145, 141,
+      138, 140, 144, 147, 149, 146, 143, 139,
+      136, 139, 142, 145, 148, 150, 147, 143,
+      140, 142, 144, 146, 143, 140, 142, 144
+    })
     {
       _fpsHistory.Add(value);
     }
@@ -623,14 +633,37 @@ public sealed class OverlayViewModel : ObservableObject
 
   private PointCollection BuildFpsHistoryPoints()
   {
-    var scale = Math.Max(60.0, Math.Ceiling(_fpsHistory.Max() / 30.0) * 30.0);
+    if (_fpsHistory.Count == 0)
+    {
+      return new PointCollection();
+    }
+
+    // Fit the series to the graph height (with a little padding) so the line
+    // uses the full chart area instead of hugging the top edge.
+    var min = _fpsHistory.Min();
+    var max = _fpsHistory.Max();
+    var span = max - min;
+    if (span < 1.0)
+    {
+      span = Math.Max(10.0, max * 0.1);
+      min = Math.Max(0.0, max - span / 2.0);
+      max = min + span;
+    }
+    else
+    {
+      var padding = span * 0.15;
+      min = Math.Max(0.0, min - padding);
+      max += padding;
+    }
+
+    var range = Math.Max(1.0, max - min);
     var step = GraphWidth / (FpsHistoryCapacity - 1);
     var startX = GraphWidth - (_fpsHistory.Count - 1) * step;
     var points = new PointCollection(_fpsHistory.Count);
 
     for (var i = 0; i < _fpsHistory.Count; i++)
     {
-      var ratio = Math.Clamp(_fpsHistory[i] / scale, 0.0, 1.0);
+      var ratio = Math.Clamp((_fpsHistory[i] - min) / range, 0.0, 1.0);
       var x = startX + i * step;
       var y = GraphHeight - 1 - ratio * (GraphHeight - 2);
       points.Add(new Point(x, y));

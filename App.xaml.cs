@@ -85,6 +85,10 @@ public partial class App : Application
 
       _settings = _settingsService.Load();
 
+      // Apply the saved theme before any window is created so the first frame
+      // uses the right palette and title-bar shade.
+      ThemeManager.Apply(_settings.Theme);
+
       // Querying schtasks.exe must not block first paint; the result is
       // synced into the checkbox when it arrives (see
       // RefreshStartWithWindowsAsync).
@@ -108,6 +112,13 @@ public partial class App : Application
         SaveRequested = ApplySettingsImmediate
       };
       MainWindow = _main;
+      _main.SourceInitialized += (_, _) =>
+      {
+        if (_main is not null)
+        {
+          WindowTheme.ApplyTitleBar(_main);
+        }
+      };
 
       _main.RestartElevatedRequested += RestartElevated;
       _main.MinimizedToTray += () => _tray?.ShowMinimizeBalloon();
@@ -454,6 +465,7 @@ public partial class App : Application
     }
 
     var hotkeysChanged = changedHotkeys.Count > 0;
+    var showOverlayChanged = applyStartup && settings.ShowOverlayOnStart != _settings.ShowOverlayOnStart;
 
     _settings = settings;
 
@@ -476,6 +488,23 @@ public partial class App : Application
     if (applyGeneral)
     {
       _monitor.SetUpdateInterval(_settings.UpdateIntervalMs);
+    }
+
+    if (applyAppearance)
+    {
+      ThemeManager.Apply(_settings.Theme);
+    }
+
+    if (showOverlayChanged)
+    {
+      if (_settings.ShowOverlayOnStart)
+      {
+        ShowOverlay();
+      }
+      else
+      {
+        HideOverlay();
+      }
     }
 
     if (applyDisplay || applyAppearance)
@@ -559,7 +588,7 @@ public partial class App : Application
   {
     try
     {
-      var enabled = await StartupService.IsEnabledAsync().ConfigureAwait(false);
+      var enabled = StartupManager.IsApplied();
 
       await Dispatcher.InvokeAsync(() =>
       {
@@ -593,7 +622,7 @@ public partial class App : Application
 
       try
       {
-        await StartupService.SetEnabledAsync(enabled).ConfigureAwait(false);
+        StartupManager.Apply(enabled);
       }
       catch (Exception ex)
       {
@@ -708,13 +737,31 @@ public partial class App : Application
 
     if (_overlay.IsVisible)
     {
-      _overlay.Hide();
-      _tray?.SetOverlayVisible(false);
+      HideOverlay();
     }
     else
     {
       ShowOverlay();
     }
+  }
+
+  private void HideOverlay()
+  {
+    if (_overlay is null)
+    {
+      return;
+    }
+
+    _overlay.Hide();
+    _tray?.SetOverlayVisible(false);
+
+    if (_settings is not null && _settings.ShowOverlayOnStart)
+    {
+      _settings.ShowOverlayOnStart = false;
+      QueuePersistSettings();
+    }
+
+    _main?.SyncOverlayVisible(false);
   }
 
   private void SwitchOverlayMonitor()
@@ -802,6 +849,14 @@ public partial class App : Application
 
     _overlay.ApplyLayout();
     _tray?.SetOverlayVisible(true);
+
+    if (!_settings.ShowOverlayOnStart)
+    {
+      _settings.ShowOverlayOnStart = true;
+      QueuePersistSettings();
+    }
+
+    _main?.SyncOverlayVisible(true);
   }
 
 

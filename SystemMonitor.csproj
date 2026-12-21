@@ -17,34 +17,39 @@
     <AssemblyName>SystemMonitor</AssemblyName>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <RootNamespace>SystemMonitor</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.0</Version>
     <Authors>SystemMonitor</Authors>
     <Product>System Monitor</Product>
     <Description>Gaming performance overlay for Windows.</Description>
-
-    <!-- Preserve bin/Debug and bin/Release folders on clean, only delete contents -->
-    <BaseIntermediateOutputPath>obj\</BaseIntermediateOutputPath>
-    <BaseOutputPath>bin\</BaseOutputPath>
-
-    <!-- Release output: self-contained, single-file and compressed.
-         Compression shrinks the exe from about 185 MB to about 80 MB, and
-         self-contained means no .NET runtime has to be installed on the PC. -->
-    <PublishSingleFile Condition="'$(Configuration)'=='Release'">true</PublishSingleFile>
-    <SelfContained Condition="'$(Configuration)'=='Release'">true</SelfContained>
-    <RuntimeIdentifier Condition="'$(Configuration)'=='Release'">win-x64</RuntimeIdentifier>
-    <IncludeNativeLibrariesForSelfExtract Condition="'$(Configuration)'=='Release'">true</IncludeNativeLibrariesForSelfExtract>
-    <PublishDir Condition="'$(Configuration)'=='Release'">bin\Release\</PublishDir>
-    <PublishReadyToRun Condition="'$(Configuration)'=='Release'">false</PublishReadyToRun>
-    <PublishTrimmed Condition="'$(Configuration)'=='Release'">false</PublishTrimmed>
-    <EnableCompressionInSingleFile Condition="'$(Configuration)'=='Release'">true</EnableCompressionInSingleFile>
-
-    <!-- Keep the Release output to a single executable (no .pdb next to it) -->
-    <DebugType Condition="'$(Configuration)'=='Release'">none</DebugType>
-    <DebugSymbols Condition="'$(Configuration)'=='Release'">false</DebugSymbols>
-
-    <!-- Release builds do not launch the finished exe (see README); set to
-         true locally if you want the old auto-run behaviour. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- Restore RID assets for both debug and release so Clean/Publish do not fail after switching configurations. -->
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <!-- Release builds do not launch the finished exe; set to true locally if wanted. -->
     <AutoRunReleaseExe Condition="'$(AutoRunReleaseExe)' == ''">false</AutoRunReleaseExe>
+  </PropertyGroup>
+
+  <!--
+    Release builds publish one compressed, self-contained single-file exe into
+    bin\Release (SelfContained=true with the .NET runtime bundled, so no
+    installed .NET 10 Desktop Runtime is required). Intermediate build output
+    goes to bin\Release\_build. Debug builds keep the normal
+    bin\Debug\net10.0-windows layout. Trimming and ReadyToRun are intentionally
+    not enabled to avoid WPF compatibility risk.
+  -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <OutputPath>$(MSBuildProjectDirectory)\bin\Release\_build\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <PublishDir>$(MSBuildProjectDirectory)\bin\Release\</PublishDir>
+    <PublishReadyToRun>false</PublishReadyToRun>
+    <PublishTrimmed>false</PublishTrimmed>
   </PropertyGroup>
 
   <ItemGroup>
@@ -114,55 +119,154 @@
     <Warning Text="app.manifest was not found; generated a default one in obj/. Restore app.manifest at the project root to customize elevation/DPI settings." />
   </Target>
 
-  <!-- Custom clean: delete obj and bin contents but keep bin/Debug and bin/Release folders -->
-  <Target Name="CustomClean" BeforeTargets="Clean">
-    <ItemGroup>
-      <_ObjFiles Include="$(BaseIntermediateOutputPath)**\*" />
-      <_BinDebugContents Include="$(BaseOutputPath)Debug\**" />
-      <_BinReleaseContents Include="$(BaseOutputPath)Release\**" />
-    </ItemGroup>
-    <RemoveDir Directories="$(BaseIntermediateOutputPath)Debug\" Condition="Exists('$(BaseIntermediateOutputPath)Debug\')" />
-    <RemoveDir Directories="$(BaseIntermediateOutputPath)Release\" Condition="Exists('$(BaseIntermediateOutputPath)Release\')" />
-    <RemoveDir Directories="$(BaseOutputPath)Debug\net10.0-windows\" Condition="Exists('$(BaseOutputPath)Debug\net10.0-windows\')" />
-    <RemoveDir Directories="$(BaseOutputPath)Release\net10.0-windows\" Condition="Exists('$(BaseOutputPath)Release\net10.0-windows\')" />
-    <Delete Files="@(_BinDebugContents)" />
-    <Delete Files="@(_BinReleaseContents)" />
-    <Message Importance="high" Text="Cleaned obj/ and bin/*/ contents, preserved bin/Debug/ and bin/Release/ folders." />
-  </Target>
-
-  <!-- Release: turn the normal build output into one self-contained .exe.
-       .NET can only bundle a single-file app through its publish pipeline, so the
-       Release build runs that bundling step automatically. There is no separate
-       Publish step to invoke, and the app is not launched by the build. -->
-  <Target Name="CreateSingleFileReleaseExe"
+  <!-- Runs the single-file publish after a successful Release build. The published exe is NOT started automatically. -->
+  <Target Name="PublishSingleExeAfterBuild"
           AfterTargets="Build"
-          Condition="'$(Configuration)'=='Release' and '$(DesignTimeBuild)' != 'true' and '$(_IsPublishing)' != 'true' and '$(SkipReleaseBundle)' != 'true'">
-    <PropertyGroup>
-      <_PublishDir>$(BaseOutputPath)Release\</_PublishDir>
-      <_ReleaseExe>$(_PublishDir)SystemMonitor.exe</_ReleaseExe>
-      <_RspFile>$(IntermediateOutputPath)publish.rsp</_RspFile>
-    </PropertyGroup>
-    <Message Importance="high" Text="Creating single-file Release executable..." />
-    <!-- Write publish arguments to a response file to avoid XML escaping issues. -->
-    <WriteLinesToFile File="$(_RspFile)" Lines="publish&#xA;$(MSBuildProjectFullPath)&#xA;-c&#xA;Release&#xA;-r&#xA;win-x64&#xA;--self-contained&#xA;true&#xA;-p:PublishSingleFile=true&#xA;-p:IncludeNativeLibrariesForSelfExtract=true&#xA;-p:EnableCompressionInSingleFile=true&#xA;-p:PublishDir=$(_PublishDir)&#xA;--no-build&#xA;-v&#xA;q" Overwrite="true" Encoding="Unicode" />
-    <Exec Command="dotnet @&quot;$(_RspFile)&quot;"
-          WorkingDirectory="$(MSBuildProjectDirectory)"
-          IgnoreExitCode="false"
-          StandardOutputImportance="high"
-          StandardErrorImportance="high" />
-    <Message Importance="high" Text="Single-file executable: $(_ReleaseExe)" />
-
-    <!-- Launch the finished single-file app after a successful Release build.
-         'start' returns immediately so the build does not wait for the app to close. -->
+          Condition="'$(Configuration)' == 'Release' and '$(DesignTimeBuild)' != 'true' and '$(PublishOnBuildRunning)' != 'true' and '$(SkipReleaseBundle)' != 'true'">
+    <MSBuild Projects="$(MSBuildProjectFullPath)"
+             Targets="Publish"
+             Properties="Configuration=$(Configuration);NoBuild=true;PublishOnBuildRunning=true" />
+    <Message Importance="high" Text="Single-file executable: $(PublishDir)SystemMonitor.exe" />
     <Exec Condition="'$(AutoRunReleaseExe)' == 'true'"
-          Command="start &quot;&quot; &quot;$(_ReleaseExe)&quot;"
+          Command="start &quot;&quot; &quot;$(PublishDir)SystemMonitor.exe&quot;"
           WorkingDirectory="$(MSBuildProjectDirectory)"
           ContinueOnError="true"
           StandardOutputImportance="low"
           StandardErrorImportance="low" />
-    <Message Condition="'$(AutoRunReleaseExe)' == 'true'"
-             Importance="high"
-             Text="Launched $(_ReleaseExe)." />
+  </Target>
+
+  <!--
+    Clean empties bin\$(Configuration) in every configuration. Every
+    descendant file is deleted and every child directory is removed
+    recursively - including the TFM folder, Release _build and publish
+    output, and any runtime-data folders placed there. Nothing under the
+    configuration folder is preserved, so user data must live outside bin.
+
+    The target resolves its root only to
+    $(MSBuildProjectDirectory)\bin\$(Configuration) and fails the build if
+    that path is empty or resolves anywhere else. The configuration
+    directory itself is never removed and is recreated if missing, leaving
+    an existing empty folder with zero files and zero subdirectories.
+  -->
+  <!-- Safe recursive enumeration for Clean: skips reparse points (junctions/symlinks)
+       so deletion inputs can never resolve outside bin\$(Configuration), and clears
+       read-only attributes on enumerated files before the Delete task runs. -->
+  <UsingTask TaskName="EnumerateCleanConfigurationEntries"
+             TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Root ParameterType="System.String" Required="true" />
+      <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
+      <Directories ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        Files = new ITaskItem[0];
+        Directories = new ITaskItem[0];
+        if (string.IsNullOrWhiteSpace(Root))
+        {
+            Log.LogError("EnumerateCleanConfigurationEntries: clean root is empty; refusing to enumerate.");
+            return false;
+        }
+        if (!Directory.Exists(Root)) return true;
+        // Manual recursive enumeration that skips reparse points (junctions/symlinks)
+        // entirely, so Delete/RemoveDir inputs can never resolve outside the root.
+        var files = new List<ITaskItem>();
+        var directories = new List<ITaskItem>();
+        var pending = new Stack<string>();
+        pending.Push(Root);
+        while (pending.Count > 0)
+        {
+            var current = pending.Pop();
+            IEnumerable<string> entries;
+            try
+            {
+                entries = Directory.EnumerateFileSystemEntries(current);
+            }
+            catch
+            {
+                continue;
+            }
+            foreach (var entry in entries)
+            {
+                FileAttributes attributes;
+                try
+                {
+                    attributes = File.GetAttributes(entry);
+                }
+                catch
+                {
+                    continue;
+                }
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    // Never follow or delete junctions/symlinks (could point outside bin).
+                    continue;
+                }
+                if ((attributes & FileAttributes.Directory) != 0)
+                {
+                    directories.Add(new TaskItem(entry));
+                    pending.Push(entry);
+                }
+                else
+                {
+                    try
+                    {
+                        if ((attributes & FileAttributes.ReadOnly) != 0)
+                        {
+                            File.SetAttributes(entry, attributes & ~FileAttributes.ReadOnly);
+                        }
+                    }
+                    catch
+                    {
+                        // Best effort: Delete runs with ContinueOnError="WarnAndContinue".
+                    }
+                    files.Add(new TaskItem(entry));
+                }
+            }
+        }
+        directories.Sort((left, right) => right.ItemSpec.Length.CompareTo(left.ItemSpec.Length));
+        Files = files.ToArray();
+        Directories = directories.ToArray();
+        return true;
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="CleanConfigurationOutput" AfterTargets="Clean">
+    <PropertyGroup>
+      <CleanConfigurationRoot>$(MSBuildProjectDirectory)\bin\$(Configuration)</CleanConfigurationRoot>
+      <_CleanRootFull>$([System.IO.Path]::GetFullPath('$(CleanConfigurationRoot)'))</_CleanRootFull>
+      <_CleanProjectFull>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)'))</_CleanProjectFull>
+    </PropertyGroup>
+
+    <!-- Refuse to run if property expansion could point outside bin\$(Configuration). -->
+    <Error Condition="'$(Configuration)' == ''"
+           Text="CleanConfigurationOutput: Configuration is empty; refusing to clean an unresolved path." />
+    <Error Condition="'$(MSBuildProjectDirectory)' == ''"
+           Text="CleanConfigurationOutput: MSBuildProjectDirectory is empty; refusing to clean an unresolved path." />
+    <Error Condition="'$(_CleanRootFull)' != '$(_CleanProjectFull)\bin\$(Configuration)'"
+           Text="CleanConfigurationOutput: resolved root '$(_CleanRootFull)' is not $(MSBuildProjectDirectory)\bin\$(Configuration); refusing to clean." />
+
+    <!-- Enumerate descendants without following junctions/symlinks. -->
+    <EnumerateCleanConfigurationEntries Root="$(CleanConfigurationRoot)"
+                                        Condition="Exists('$(CleanConfigurationRoot)')">
+      <Output TaskParameter="Files" ItemName="_CleanFiles" />
+      <Output TaskParameter="Directories" ItemName="_CleanDirectories" />
+    </EnumerateCleanConfigurationEntries>
+
+    <!-- Delete every descendant file, including runtime-data files and folders.
+         Continue on per-file failures so cleanup still processes the rest. -->
+    <Delete Files="@(_CleanFiles)" ContinueOnError="WarnAndContinue"
+            Condition="Exists('$(CleanConfigurationRoot)')" />
+
+    <!-- Recursively remove every child directory (deepest first); the configuration
+         root itself stays. Continue on a locked directory so the rest is cleaned. -->
+    <RemoveDir Directories="@(_CleanDirectories)" ContinueOnError="WarnAndContinue"
+               Condition="Exists('$(CleanConfigurationRoot)')" />
+
+    <!-- Keep or recreate bin\$(Configuration): exists, zero files, zero subdirectories. -->
+    <MakeDir Directories="$(CleanConfigurationRoot)" />
   </Target>
 
 </Project>

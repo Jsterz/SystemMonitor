@@ -43,6 +43,15 @@ public sealed class SystemSnapshot
 
   public int? RamSpeedMhz { get; init; }
 
+  /// <summary>Static PC identity: OS, system model, base board and BIOS version.</summary>
+  public string? OsName { get; init; }
+
+  public string? SystemModel { get; init; }
+
+  public string? BaseBoard { get; init; }
+
+  public string? BiosVersion { get; init; }
+
   public double? FpsCurrent { get; init; }
 
   public double? FpsAverage { get; init; }

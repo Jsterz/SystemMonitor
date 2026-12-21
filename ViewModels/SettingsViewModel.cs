@@ -53,6 +53,41 @@ public sealed class SettingsViewModel : ObservableObject
   private string _ramLiveText = "RAM  --";
   private string _fpsLiveText = "FPS  --";
   private string _targetLiveText = "--";
+  private string _cpuClockLiveText = "--";
+  private string _gpuClockLiveText = "--";
+  private string _gpuVramLiveText = "--";
+  private string _gpuVramTempLiveText = "--";
+  private string _gpuFanLiveText = "--";
+  private string _ramSpeedLiveText = "--";
+  private string _fanLiveText = "--";
+  private bool _hasSecondGpu;
+  private string _secondGpuUsageLiveText = "--";
+  private string _secondGpuTempLiveText = "--";
+  private string _secondGpuClockLiveText = "--";
+  private string _secondGpuVramLiveText = "--";
+  private string _secondGpuFanLiveText = "--";
+  private string _cpuModelLiveText = "--";
+  private string _gpuModelLiveText = "--";
+  private string _secondGpuNameLiveText = "--";
+  private string _ramSpecLiveText = "--";
+  private string _firstGpuLabel = "GPU";
+  private string _firstGpuUsageLiveText = "--";
+  private string _firstGpuTempLiveText = "--";
+  private string _firstGpuClockLiveText = "--";
+  private string _firstGpuVramLiveText = "--";
+  private string _firstGpuFanLiveText = "--";
+  private string _osSpecLiveText = "--";
+  private string _systemModelLiveText = "--";
+  private string _baseBoardLiveText = "--";
+  private string _biosSpecLiveText = "--";
+  private string? _lastSpecOs;
+  private string? _lastSpecSystem;
+  private string? _lastSpecBaseBoard;
+  private string? _lastSpecBios;
+  private string? _lastSpecCpu;
+  private string? _lastSpecGpu;
+  private string? _lastSpecSecondGpu;
+  private string? _lastSpecRam;
   private OverlayColors _colors = new();
   private OverlayColorOption? _selectedColorOption;
   private OverlayItemOption? _selectedOverlayItem;
@@ -775,8 +810,14 @@ public sealed class SettingsViewModel : ObservableObject
 
   public string AppName => "System Monitor";
 
-  public string AppVersionText =>
-      "Version " + (typeof(SettingsViewModel).Assembly.GetName().Version?.ToString(3) ?? "1.0.0");
+  public string AppVersionText
+  {
+    get
+    {
+      var version = typeof(SettingsViewModel).Assembly.GetName().Version;
+      return "Version " + (version is null ? "1.0" : $"{version.Major}.{version.Minor}");
+    }
+  }
 
   public string DeveloperName => "Jsterz";
 
@@ -1391,6 +1432,177 @@ public sealed class SettingsViewModel : ObservableObject
   {
     get => _targetLiveText;
     private set => SetProperty(ref _targetLiveText, value);
+  }
+
+  public string CpuClockLiveText
+  {
+    get => _cpuClockLiveText;
+    private set => SetProperty(ref _cpuClockLiveText, value);
+  }
+
+  public string GpuClockLiveText
+  {
+    get => _gpuClockLiveText;
+    private set => SetProperty(ref _gpuClockLiveText, value);
+  }
+
+  public string GpuVramLiveText
+  {
+    get => _gpuVramLiveText;
+    private set => SetProperty(ref _gpuVramLiveText, value);
+  }
+
+  public string GpuVramTempLiveText
+  {
+    get => _gpuVramTempLiveText;
+    private set => SetProperty(ref _gpuVramTempLiveText, value);
+  }
+
+  public string GpuFanLiveText
+  {
+    get => _gpuFanLiveText;
+    private set => SetProperty(ref _gpuFanLiveText, value);
+  }
+
+  public string RamSpeedLiveText
+  {
+    get => _ramSpeedLiveText;
+    private set => SetProperty(ref _ramSpeedLiveText, value);
+  }
+
+  public string FanLiveText
+  {
+    get => _fanLiveText;
+    private set => SetProperty(ref _fanLiveText, value);
+  }
+
+  public bool HasSecondGpu
+  {
+    get => _hasSecondGpu;
+    private set => SetProperty(ref _hasSecondGpu, value);
+  }
+
+  /// <summary>Label for the primary GPU: "GPU 1" when a second GPU exists, else "GPU".</summary>
+  public string FirstGpuLabel
+  {
+    get => _firstGpuLabel;
+    private set => SetProperty(ref _firstGpuLabel, value);
+  }
+
+  public string FirstGpuUsageLiveText
+  {
+    get => _firstGpuUsageLiveText;
+    private set => SetProperty(ref _firstGpuUsageLiveText, value);
+  }
+
+  public string FirstGpuTempLiveText
+  {
+    get => _firstGpuTempLiveText;
+    private set => SetProperty(ref _firstGpuTempLiveText, value);
+  }
+
+  public string FirstGpuClockLiveText
+  {
+    get => _firstGpuClockLiveText;
+    private set => SetProperty(ref _firstGpuClockLiveText, value);
+  }
+
+  public string FirstGpuVramLiveText
+  {
+    get => _firstGpuVramLiveText;
+    private set => SetProperty(ref _firstGpuVramLiveText, value);
+  }
+
+  public string FirstGpuFanLiveText
+  {
+    get => _firstGpuFanLiveText;
+    private set => SetProperty(ref _firstGpuFanLiveText, value);
+  }
+
+  public string SecondGpuUsageLiveText
+  {
+    get => _secondGpuUsageLiveText;
+    private set => SetProperty(ref _secondGpuUsageLiveText, value);
+  }
+
+  public string SecondGpuTempLiveText
+  {
+    get => _secondGpuTempLiveText;
+    private set => SetProperty(ref _secondGpuTempLiveText, value);
+  }
+
+  public string SecondGpuClockLiveText
+  {
+    get => _secondGpuClockLiveText;
+    private set => SetProperty(ref _secondGpuClockLiveText, value);
+  }
+
+  public string SecondGpuVramLiveText
+  {
+    get => _secondGpuVramLiveText;
+    private set => SetProperty(ref _secondGpuVramLiveText, value);
+  }
+
+  public string SecondGpuFanLiveText
+  {
+    get => _secondGpuFanLiveText;
+    private set => SetProperty(ref _secondGpuFanLiveText, value);
+  }
+
+  /// <summary>Operating system name and build shown in the PC specs card.</summary>
+  public string OsSpecLiveText
+  {
+    get => _osSpecLiveText;
+    private set => SetProperty(ref _osSpecLiveText, value);
+  }
+
+  /// <summary>System manufacturer/model shown in the PC specs card.</summary>
+  public string SystemModelLiveText
+  {
+    get => _systemModelLiveText;
+    private set => SetProperty(ref _systemModelLiveText, value);
+  }
+
+  /// <summary>Motherboard manufacturer/product shown in the PC specs card.</summary>
+  public string BaseBoardLiveText
+  {
+    get => _baseBoardLiveText;
+    private set => SetProperty(ref _baseBoardLiveText, value);
+  }
+
+  /// <summary>BIOS version shown in the PC specs card.</summary>
+  public string BiosSpecLiveText
+  {
+    get => _biosSpecLiveText;
+    private set => SetProperty(ref _biosSpecLiveText, value);
+  }
+
+  /// <summary>CPU model name shown in the PC specs card.</summary>
+  public string CpuModelLiveText
+  {
+    get => _cpuModelLiveText;
+    private set => SetProperty(ref _cpuModelLiveText, value);
+  }
+
+  /// <summary>Primary GPU model name shown in the PC specs card.</summary>
+  public string GpuModelLiveText
+  {
+    get => _gpuModelLiveText;
+    private set => SetProperty(ref _gpuModelLiveText, value);
+  }
+
+  /// <summary>Second GPU model name shown in the PC specs card when present.</summary>
+  public string SecondGpuNameLiveText
+  {
+    get => _secondGpuNameLiveText;
+    private set => SetProperty(ref _secondGpuNameLiveText, value);
+  }
+
+  /// <summary>Installed RAM capacity and speed shown in the PC specs card.</summary>
+  public string RamSpecLiveText
+  {
+    get => _ramSpecLiveText;
+    private set => SetProperty(ref _ramSpecLiveText, value);
   }
 
   public void SelectColor(OverlayColorTarget target)
@@ -2021,6 +2233,14 @@ public sealed class SettingsViewModel : ObservableObject
     StartWithWindows = enabled;
   }
 
+  /// <summary>Aligns the Show Overlay toggle with the overlay's live visibility, without re-applying it.</summary>
+  public void SyncOverlayVisible(bool visible)
+  {
+    using var _ = SuspendApplying();
+
+    ShowOverlayOnStart = visible;
+  }
+
   /// <summary>Aligns the selected overlay position with an external change, e.g. the position-switch hotkey.</summary>
   public void SyncPositionSelection(AppSettings settings)
   {
@@ -2051,6 +2271,125 @@ public sealed class SettingsViewModel : ObservableObject
     TargetLiveText = !string.IsNullOrWhiteSpace(snapshot.FpsProcessName)
         ? snapshot.FpsProcessName
         : "--";
+
+    CpuClockLiveText = FormatClock(snapshot.CpuClockMhz);
+    GpuClockLiveText = FormatClock(snapshot.GpuClockMhz);
+    GpuVramLiveText = FormatVram(snapshot.GpuVramUsedMb, snapshot.GpuVramTotalMb);
+    GpuVramTempLiveText = FormatTemperature(snapshot.GpuVramTempC);
+    GpuFanLiveText = FormatRpm(snapshot.GpuFanRpm);
+    RamSpeedLiveText = snapshot.RamSpeedMhz.HasValue ? $"{snapshot.RamSpeedMhz.Value} MHz" : "--";
+    FanLiveText = FormatRpm(snapshot.FanRpm);
+
+    var gpus = snapshot.Gpus ?? Array.Empty<GpuStats>();
+    var hasSecondGpu = gpus.Count > 1;
+    HasSecondGpu = hasSecondGpu;
+    var firstGpu = gpus.Count > 0 ? gpus[0] : null;
+    var secondGpu = hasSecondGpu ? gpus[1] : null;
+
+    // Live readings per physical GPU, so multiple GPUs are shown as GPU 1 / GPU 2.
+    FirstGpuLabel = hasSecondGpu ? "GPU 1" : "GPU";
+    FirstGpuUsageLiveText = FormatPercent(firstGpu?.UsagePercent ?? snapshot.GpuUsagePercent);
+    FirstGpuTempLiveText = FormatTemperature(firstGpu?.TempC ?? snapshot.GpuTempC);
+    FirstGpuClockLiveText = FormatClock(firstGpu?.ClockMhz ?? snapshot.GpuClockMhz);
+    FirstGpuVramLiveText = FormatVram(
+        firstGpu?.VramUsedMb ?? snapshot.GpuVramUsedMb,
+        firstGpu?.VramTotalMb ?? snapshot.GpuVramTotalMb);
+    FirstGpuFanLiveText = FormatRpm(firstGpu?.FanRpm ?? snapshot.GpuFanRpm);
+
+    SecondGpuUsageLiveText = FormatPercent(secondGpu?.UsagePercent);
+    SecondGpuTempLiveText = FormatTemperature(secondGpu?.TempC);
+    SecondGpuClockLiveText = FormatClock(secondGpu?.ClockMhz);
+    SecondGpuVramLiveText = FormatVram(secondGpu?.VramUsedMb, secondGpu?.VramTotalMb);
+    SecondGpuFanLiveText = FormatRpm(secondGpu?.FanRpm);
+
+    // PC specs are hardware identity, not a live reading: only assign when the
+    // detected hardware actually changes (e.g. first successful sensor read),
+    // so the spec bindings stay static through snapshot updates.
+    var specOs = !string.IsNullOrWhiteSpace(snapshot.OsName) ? snapshot.OsName! : "--";
+    var specSystem = !string.IsNullOrWhiteSpace(snapshot.SystemModel) ? snapshot.SystemModel! : "--";
+    var specBaseBoard = !string.IsNullOrWhiteSpace(snapshot.BaseBoard) ? snapshot.BaseBoard! : "--";
+    var specBios = !string.IsNullOrWhiteSpace(snapshot.BiosVersion) ? snapshot.BiosVersion! : "--";
+    var specCpu = !string.IsNullOrWhiteSpace(snapshot.CpuName) ? snapshot.CpuName! : "--";
+    var specGpu = firstGpu is not null && !string.IsNullOrWhiteSpace(firstGpu.Name)
+        ? firstGpu.Name
+        : !string.IsNullOrWhiteSpace(snapshot.GpuName)
+            ? snapshot.GpuName!
+            : "--";
+    var specSecondGpu = secondGpu is not null && !string.IsNullOrWhiteSpace(secondGpu.Name)
+        ? secondGpu.Name
+        : "--";
+    var specRam = snapshot.RamTotalGb > 0
+        ? snapshot.RamSpeedMhz.HasValue
+            ? $"{snapshot.RamTotalGb:0} GB  ·  {snapshot.RamSpeedMhz.Value} MHz"
+            : $"{snapshot.RamTotalGb:0} GB"
+        : "--";
+
+    if (!string.Equals(specOs, _lastSpecOs, StringComparison.Ordinal))
+    {
+      _lastSpecOs = specOs;
+      OsSpecLiveText = specOs;
+    }
+
+    if (!string.Equals(specSystem, _lastSpecSystem, StringComparison.Ordinal))
+    {
+      _lastSpecSystem = specSystem;
+      SystemModelLiveText = specSystem;
+    }
+
+    if (!string.Equals(specBaseBoard, _lastSpecBaseBoard, StringComparison.Ordinal))
+    {
+      _lastSpecBaseBoard = specBaseBoard;
+      BaseBoardLiveText = specBaseBoard;
+    }
+
+    if (!string.Equals(specBios, _lastSpecBios, StringComparison.Ordinal))
+    {
+      _lastSpecBios = specBios;
+      BiosSpecLiveText = specBios;
+    }
+
+    if (!string.Equals(specCpu, _lastSpecCpu, StringComparison.Ordinal))
+    {
+      _lastSpecCpu = specCpu;
+      CpuModelLiveText = specCpu;
+    }
+
+    if (!string.Equals(specGpu, _lastSpecGpu, StringComparison.Ordinal))
+    {
+      _lastSpecGpu = specGpu;
+      GpuModelLiveText = specGpu;
+    }
+
+    if (!string.Equals(specSecondGpu, _lastSpecSecondGpu, StringComparison.Ordinal))
+    {
+      _lastSpecSecondGpu = specSecondGpu;
+      SecondGpuNameLiveText = specSecondGpu;
+    }
+
+    if (!string.Equals(specRam, _lastSpecRam, StringComparison.Ordinal))
+    {
+      _lastSpecRam = specRam;
+      RamSpecLiveText = specRam;
+    }
+  }
+
+  private static string FormatClock(double? mhz) =>
+      mhz.HasValue ? $"{mhz.Value / 1000.0:0.00} GHz" : "--";
+
+  private static string FormatRpm(double? rpm) =>
+      rpm.HasValue ? $"{rpm.Value:0} RPM" : "--";
+
+  private static string FormatVram(double? usedMb, double? totalMb)
+  {
+    if (usedMb is not > 0 || totalMb is not > 0)
+    {
+      return "--";
+    }
+
+    var usedGb = usedMb.Value / 1024.0;
+    var totalGb = totalMb.Value / 1024.0;
+    var percent = Math.Clamp(usedMb.Value / totalMb.Value * 100.0, 0, 100);
+    return $"{usedGb:0.0} / {totalGb:0.0} GB  ·  {percent:0}%";
   }
 
   private static string FormatPercent(double? value) =>

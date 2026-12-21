@@ -1,4 +1,5 @@
 using SystemMonitor.Interop;
+using SystemMonitor.Services;
 
 namespace SystemMonitor.Models;
 
@@ -125,6 +126,21 @@ public sealed class AppSettings
   /// </summary>
   public bool MinimizeOnClose { get; set; }
 
+  /// <summary>
+  /// When true, minimizing the settings window hides it to the notification area
+  /// instead of leaving it on the taskbar.
+  /// </summary>
+  public bool MinimizeToTrayOnMinimize { get; set; }
+
+  /// <summary>When true, the settings window stays above other windows.</summary>
+  public bool AlwaysOnTop { get; set; }
+
+  /// <summary>
+  /// Name of the active colour theme (see <see cref="ThemeCatalog"/>). Unknown
+  /// names are repaired to the default theme on normalize.
+  /// </summary>
+  public string Theme { get; set; } = ThemeCatalog.DefaultName;
+
   public uint HotkeyModifiers { get; set; } = HotkeyDefaults.Modifiers;
 
   public uint HotkeyVirtualKey { get; set; } = HotkeyDefaults.VirtualKey;
@@ -177,6 +193,8 @@ public sealed class AppSettings
     {
       OverlayCorner = OverlayCorner.TopLeft;
     }
+
+    Theme = ThemeCatalog.Normalize(Theme);
 
     OverlayOpacity = Math.Clamp(OverlayOpacity, 0.0, 1.0);
     OverlayScalePercent = Math.Clamp(OverlayScalePercent, 25, 300);
