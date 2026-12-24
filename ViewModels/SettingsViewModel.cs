@@ -2285,6 +2285,7 @@ public sealed class SettingsViewModel : ObservableObject
     HasSecondGpu = hasSecondGpu;
     var firstGpu = gpus.Count > 0 ? gpus[0] : null;
     var secondGpu = hasSecondGpu ? gpus[1] : null;
+    UpdateGpuItemLabels(gpus);
 
     // Live readings per physical GPU, so multiple GPUs are shown as GPU 1 / GPU 2.
     FirstGpuLabel = hasSecondGpu ? "GPU 1" : "GPU";
@@ -2371,6 +2372,52 @@ public sealed class SettingsViewModel : ObservableObject
       _lastSpecRam = specRam;
       RamSpecLiveText = specRam;
     }
+  }
+
+  /// <summary>
+  /// Adds a bracketed GPU model to the overlay-item checklist labels so each
+  /// GPU row states which physical GPU it refers to (e.g. "GPU 2 usage
+  /// (iGPU)"). The order matches <see cref="SystemSnapshot.Gpus"/>: index 0 is
+  /// the primary/displayed GPU, index 1 the second one.
+  /// </summary>
+  private void UpdateGpuItemLabels(IReadOnlyList<GpuStats> gpus)
+  {
+    var firstBracket = gpus.Count > 0 ? FormatGpuBracket(gpus[0]) : string.Empty;
+    var secondBracket = gpus.Count > 1
+        ? FormatGpuBracket(gpus[1])
+        : " (not detected)";
+
+    foreach (var option in OverlayItems)
+    {
+      if (option.IsColorTarget)
+      {
+        continue;
+      }
+
+      if (option.Id.StartsWith("gpu2.", StringComparison.Ordinal))
+      {
+        option.SetLabel(option.DefaultLabel + secondBracket);
+      }
+      else if (IsPrimaryGpuItem(option.Id))
+      {
+        option.SetLabel(option.DefaultLabel + firstBracket);
+      }
+      else
+      {
+        option.SetLabel(option.DefaultLabel);
+      }
+    }
+  }
+
+  private static bool IsPrimaryGpuItem(string id) => id is
+      "gpu" or "gpu.temp" or "gpu.clock" or "gpu.vram" or "gpu.vramtemp" or "gpu.fan";
+
+  private static string FormatGpuBracket(GpuStats gpu)
+  {
+    var model = OverlayViewModel.ShortenGpuModel(gpu.Name);
+    return string.IsNullOrWhiteSpace(model) || model == "--"
+        ? string.Empty
+        : $" ({model})";
   }
 
   private static string FormatClock(double? mhz) =>

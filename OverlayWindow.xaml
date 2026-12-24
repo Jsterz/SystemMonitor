@@ -15,7 +15,7 @@
         UseLayoutRounding="True"
         TextOptions.TextFormattingMode="Display">
   <!-- No explicit Width/Height: the window auto-sizes to the enabled item
-       rows below (min 300px design width), and ApplyLayout's SetWindowPos
+       rows below (min 330px design width), and ApplyLayout's SetWindowPos
        (raised from SourceInitialized, still before the first paint) gives
        it the resolution/DPI-scaled size. A stale fixed size here would clip
        taller/wider content on the pre-layout frame. -->
@@ -28,7 +28,7 @@
        ApplyLayout would then push the right/bottom edges outside the window
        (clipped on high-DPI/high-resolution monitors). -->
   <Border x:Name="RootBorder"
-          MinWidth="300"
+          MinWidth="330"
           HorizontalAlignment="Left"
           VerticalAlignment="Top"
           Background="{Binding BackgroundBrush}"

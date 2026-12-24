@@ -211,7 +211,10 @@
 
   <!-- Overlay item templates shared by the live overlay and Customize preview.
        Interactive elements are tagged "el:<Role>" so clicking them in the
-       Customize mockup opens that element's editor. -->
+       Customize mockup opens that element's editor. The label and value
+       columns reserve stable minimum widths and explicit spacer columns keep
+       the bar insulated from text changes: values growing/shrinking fill the
+       reserved gaps instead of resizing the overlay or moving the bar. -->
   <DataTemplate x:Key="OverlayFpsHeroTemplate">
     <Grid Margin="{Binding ItemMargin}"
           Visibility="{Binding ItemVisibility}">
@@ -283,6 +286,7 @@
                   HorizontalAlignment="Right"
                   VerticalAlignment="Bottom"
                   Margin="0,0,0,4"
+                  MinWidth="84"
                   Background="Transparent">
         <StackPanel Visibility="{Binding AverageVisibility}">
           <TextBlock Text="AVG"
@@ -334,15 +338,17 @@
           Visibility="{Binding ItemVisibility}">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="Auto" SharedSizeGroup="OverlayLabel" />
+        <!-- Fixed gap between the label column and the bar. -->
+        <ColumnDefinition Width="12" />
         <ColumnDefinition Width="*" />
-        <!-- Sharing the value column width makes every bar the same length as
-             the shortest one (the row with the widest value text). -->
+        <!-- Fixed gap between the bar and the value column. -->
+        <ColumnDefinition Width="14" />
         <ColumnDefinition Width="Auto" SharedSizeGroup="OverlayValue" />
       </Grid.ColumnDefinitions>
 
       <StackPanel Grid.Column="0"
                   VerticalAlignment="Center"
-                  Margin="0,0,8,0">
+                  MinWidth="60">
         <TextBlock Text="{Binding RowLabel}"
                    FontFamily="{Binding Heading.FontFamily}"
                    FontSize="{Binding Heading.FontSize}"
@@ -364,9 +370,9 @@
 
       <!-- Transparent padded wrapper makes the thin bar easy to click;
            negative vertical margin keeps the row height unchanged. -->
-      <Border Grid.Column="1"
+      <Border Grid.Column="2"
               Background="Transparent"
-              Margin="0,-6,10,-6"
+              Margin="0,-6"
               Padding="0,6"
               Tag="el:Bar">
         <ProgressBar Style="{StaticResource OverlayBar}"
@@ -381,35 +387,21 @@
                      IsHitTestVisible="False" />
       </Border>
 
-      <StackPanel Grid.Column="2"
-                  Orientation="Horizontal"
-                  HorizontalAlignment="Right"
-                  VerticalAlignment="Center">
-        <TextBlock Text="{Binding ValueText}"
-                   FontFamily="{Binding Value.FontFamily}"
-                   FontSize="{Binding Value.FontSize}"
-                   FontWeight="{Binding Value.FontWeight}"
-                   FontStyle="{Binding Value.FontStyle}"
-                   TextDecorations="{Binding Value.TextDecorations}"
-                   Foreground="{Binding Value.Foreground}"
-                   Tag="el:Value" />
-        <TextBlock Text="·"
-                   Visibility="{Binding SecondaryVisibility}"
-                   FontFamily="{Binding Value.FontFamily}"
-                   FontSize="{Binding Value.FontSize}"
-                   Foreground="{Binding Value.Foreground}"
-                   Margin="6,0"
-                   Tag="el:Value" />
-        <TextBlock Text="{Binding SecondaryText}"
-                   Visibility="{Binding SecondaryVisibility}"
-                   FontFamily="{Binding Value.FontFamily}"
-                   FontSize="{Binding Value.FontSize}"
-                   FontWeight="{Binding Value.FontWeight}"
-                   FontStyle="{Binding Value.FontStyle}"
-                   TextDecorations="{Binding Value.TextDecorations}"
-                   Foreground="{Binding Value.SecondaryForeground}"
-                   Tag="el:Value" />
-      </StackPanel>
+      <!-- One value per bar row, anchored to the overlay's right edge. The
+           reserved minimum width keeps the bar length stable as values change. -->
+      <TextBlock Grid.Column="4"
+                 Text="{Binding ValueText}"
+                 FontFamily="{Binding Value.FontFamily}"
+                 FontSize="{Binding Value.FontSize}"
+                 FontWeight="{Binding Value.FontWeight}"
+                 FontStyle="{Binding Value.FontStyle}"
+                 TextDecorations="{Binding Value.TextDecorations}"
+                 Foreground="{Binding Value.Foreground}"
+                 HorizontalAlignment="Right"
+                 VerticalAlignment="Center"
+                 TextAlignment="Right"
+                 MinWidth="56"
+                 Tag="el:Value" />
     </Grid>
   </DataTemplate>
 
@@ -429,6 +421,7 @@
                  TextDecorations="{Binding Heading.TextDecorations}"
                  Foreground="{Binding Heading.Foreground}"
                  VerticalAlignment="Center"
+                 MinWidth="60"
                  Tag="el:Heading" />
       <TextBlock Grid.Column="1"
                  Text="{Binding ValueText}"
@@ -461,6 +454,7 @@
                  TextDecorations="{Binding Heading.TextDecorations}"
                  Foreground="{Binding Heading.Foreground}"
                  VerticalAlignment="Center"
+                 MinWidth="60"
                  Margin="0,0,8,0"
                  Tag="el:Heading" />
       <TextBlock Grid.Column="1"

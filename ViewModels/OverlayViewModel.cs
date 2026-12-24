@@ -434,11 +434,14 @@ public sealed class OverlayViewModel : ObservableObject
       return;
     }
 
-    var gpu2 = snapshot.Gpus is { Count: > 1 } ? snapshot.Gpus[1] : null;
+    var gpus = snapshot.Gpus ?? Array.Empty<GpuStats>();
+    var hasSecondGpu = gpus.Count > 1;
+    var gpu2 = hasSecondGpu ? gpus[1] : null;
 
     foreach (var item in _items)
     {
       item.ResetValueBrush(_valueBrush);
+      item.SetRowLabelOverride(hasSecondGpu ? MultiGpuRowLabel(item.Id) : null);
 
       switch (item.Id)
       {
@@ -450,8 +453,8 @@ public sealed class OverlayViewModel : ObservableObject
           item.SetBarRow(
               CpuModelText,
               CpuUsageText,
-              CpuTempText,
-              TemperatureBrush(snapshot.CpuTempC),
+              null,
+              _valueBrush,
               CpuValue);
           break;
 
@@ -459,8 +462,8 @@ public sealed class OverlayViewModel : ObservableObject
           item.SetBarRow(
               GpuModelText,
               GpuUsageText,
-              GpuTempText,
-              TemperatureBrush(snapshot.GpuTempC),
+              null,
+              _valueBrush,
               GpuValue);
           break;
 
@@ -502,8 +505,8 @@ public sealed class OverlayViewModel : ObservableObject
           item.SetBarRow(
               GpuModelText,
               FormatPercent(vramPercent),
-              FormatTemperature(snapshot.GpuVramTempC),
-              TemperatureBrush(snapshot.GpuVramTempC),
+              null,
+              _valueBrush,
               vramPercent ?? 0);
           break;
 
@@ -545,8 +548,8 @@ public sealed class OverlayViewModel : ObservableObject
           item.SetBarRow(
               gpu2 is null ? string.Empty : ShortenGpuModel(gpu2.Name),
               FormatPercent(vram2Percent),
-              FormatTemperature(gpu2?.VramTempC),
-              TemperatureBrush(gpu2?.VramTempC),
+              null,
+              _valueBrush,
               vram2Percent ?? 0);
           break;
 
@@ -556,6 +559,22 @@ public sealed class OverlayViewModel : ObservableObject
       }
     }
   }
+
+  /// <summary>
+  /// Labels for the generic GPU rows when a second GPU exists, so they read as
+  /// "GPU 1" alongside the dedicated "GPU 2" items instead of an ambiguous
+  /// "GPU".
+  /// </summary>
+  private static string? MultiGpuRowLabel(string id) => id switch
+  {
+    "gpu" => "GPU 1",
+    "gpu.temp" => "GPU 1 TEMP",
+    "gpu.clock" => "GPU 1 CLOCK",
+    "gpu.vram" => "VRAM 1",
+    "gpu.vramtemp" => "VRAM 1 TEMP",
+    "gpu.fan" => "GPU 1 FAN",
+    _ => null
+  };
 
   private static string FormatClock(double? mhz) =>
       mhz.HasValue ? $"{mhz.Value / 1000.0:0.00} GHz" : string.Empty;

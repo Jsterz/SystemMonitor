@@ -25,6 +25,7 @@ public sealed class OverlayItemOption : ObservableObject
   public OverlayItemOption(OverlayItemDefinition definition)
   {
     Definition = definition;
+    _label = definition.Label;
     var defaults = OverlayItemCatalog.CreateDefault(definition);
     _enabled = defaults.Enabled;
     _fontFamily = defaults.FontFamily;
@@ -64,7 +65,26 @@ public sealed class OverlayItemOption : ObservableObject
 
   public string Id => Definition.Id;
 
-  public string Label => Definition.Label;
+  /// <summary>Static catalogue label, without any runtime GPU bracket.</summary>
+  public string DefaultLabel => Definition.Label;
+
+  private string _label;
+
+  /// <summary>
+  /// Label shown in the overlay-items checklist. GPU items append the detected
+  /// GPU model in brackets (e.g. "GPU 2 usage (iGPU)") so it is clear which
+  /// physical GPU each row refers to.
+  /// </summary>
+  public string Label
+  {
+    get => _label;
+    private set => SetProperty(ref _label, value);
+  }
+
+  public void SetLabel(string? label)
+  {
+    Label = string.IsNullOrWhiteSpace(label) ? Definition.Label : label;
+  }
 
   public string Group => Definition.Group;
 

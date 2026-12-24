@@ -65,7 +65,7 @@ public sealed class OverlayItemViewModel : ObservableObject
   public OverlayElementViewModel Bar { get; }
 
   /// <summary>Compact label drawn inside the overlay row (e.g. "CPU TEMP").</summary>
-  public string RowLabel => Definition.Id switch
+  public string DefaultRowLabel => Definition.Id switch
   {
     "fps" => "FPS",
     "cpu" => "CPU",
@@ -83,10 +83,21 @@ public sealed class OverlayItemViewModel : ObservableObject
     "gpu2.usage" => "GPU 2",
     "gpu2.temp" => "GPU 2 TEMP",
     "gpu2.clock" => "GPU 2 CLOCK",
-    "gpu2.vram" => "GPU 2 VRAM",
+    "gpu2.vram" => "VRAM 2",
     "gpu2.fan" => "GPU 2 FAN",
     _ => Definition.Label.ToUpperInvariant()
   };
+
+  private string? _rowLabelOverride;
+
+  /// <summary>
+  /// Row label, optionally overridden (e.g. "GPU 1" when a second GPU is
+  /// present so the generic GPU rows pair clearly with "GPU 2").
+  /// </summary>
+  public string RowLabel => _rowLabelOverride ?? DefaultRowLabel;
+
+  public void SetRowLabelOverride(string? label) =>
+      SetProperty(ref _rowLabelOverride, label, nameof(RowLabel));
 
   public string BarColorTarget => Definition.Id switch
   {

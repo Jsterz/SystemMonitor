@@ -95,6 +95,7 @@ public sealed class HardwareMonitorService : IDisposable
             ? -1
             : gpuReadings.FindIndex(g => ReferenceEquals(g.Hardware, _primaryGpu));
         var displayed = SelectDisplayedGpu(gpuReadings, preferredIndex);
+        gpuReadings = OrderWithDisplayedFirst(gpuReadings, displayed);
 
         var fanRpm = ReadOverallFanRpm(gpuReadings);
         var gpus = gpuReadings
@@ -253,6 +254,35 @@ public sealed class HardwareMonitorService : IDisposable
         && challengerUsage > preferredUsageValue + GpuHeavierMarginPercent
         ? challenger
         : preferred;
+  }
+
+  /// <summary>
+  /// Puts the GPU currently shown by the overlay first so GPU 1 (the generic
+  /// GPU rows) and GPU 2 (the gpu2.* items) always refer to different physical
+  /// GPUs. Detection order is arbitrary (an integrated GPU often precedes the
+  /// discrete card), so leaving it untouched made GPU 2 duplicate GPU 1.
+  /// </summary>
+  internal static List<T> OrderWithDisplayedFirst<T>(
+      IReadOnlyList<T> readings,
+      T? displayed)
+      where T : class
+  {
+    var ordered = new List<T>(readings.Count);
+
+    if (displayed is not null)
+    {
+      ordered.Add(displayed);
+    }
+
+    foreach (var reading in readings)
+    {
+      if (!ReferenceEquals(reading, displayed))
+      {
+        ordered.Add(reading);
+      }
+    }
+
+    return ordered;
   }
 
   private static bool IsIntegratedGpu(string name)

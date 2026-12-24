@@ -849,7 +849,7 @@
                                 VerticalContentAlignment="Center"
                                 VerticalAlignment="Center">
                     <Border x:Name="CustomizePreview"
-                            MinWidth="300"
+                            MinWidth="330"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
                             Background="{Binding PreviewBackgroundBrush}"

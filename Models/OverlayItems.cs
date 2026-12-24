@@ -245,7 +245,7 @@ public static class OverlayItemCatalog
         "gpu2.clock", "GPU 2 clock speed", "Multi-GPU", OverlayItemPresentation.TextRow, false,
         DefaultMonoFont, 11),
     new OverlayItemDefinition(
-        "gpu2.vram", "GPU 2 VRAM", "Multi-GPU", OverlayItemPresentation.BarRow, false,
+        "gpu2.vram", "VRAM 2", "Multi-GPU", OverlayItemPresentation.BarRow, false,
         DefaultUiFont, 11),
     new OverlayItemDefinition(
         "gpu2.fan", "GPU 2 fan speed", "Multi-GPU", OverlayItemPresentation.TextRow, false,
