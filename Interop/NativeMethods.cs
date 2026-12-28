@@ -42,6 +42,19 @@ internal static class NativeMethods
 
   public const int ERROR_HOTKEY_ALREADY_REGISTERED = 1409;
 
+  public const int ProcessorInformation = 11;
+
+  [StructLayout(LayoutKind.Sequential)]
+  public struct PROCESSOR_POWER_INFORMATION
+  {
+    public uint Number;
+    public uint MaxMhz;
+    public uint CurrentMhz;
+    public uint MhzLimit;
+    public uint MaxIdleState;
+    public uint CurrentIdleState;
+  }
+
   [StructLayout(LayoutKind.Sequential)]
   public struct FILETIME
   {
@@ -242,4 +255,12 @@ internal static class NativeMethods
 
   [DllImport("user32.dll", SetLastError = true)]
   public static extern IntPtr CopyIcon(IntPtr hIcon);
+
+  [DllImport("powrprof.dll", SetLastError = false)]
+  public static extern uint CallNtPowerInformation(
+      int InformationLevel,
+      IntPtr InputBuffer,
+      uint InputBufferLength,
+      IntPtr OutputBuffer,
+      uint OutputBufferLength);
 }

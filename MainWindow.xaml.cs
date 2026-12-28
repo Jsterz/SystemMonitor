@@ -32,6 +32,24 @@ public partial class MainWindow : Window
   private bool _loading;
   private bool _loadingShell;
 
+  /// <summary>How long the first show waits for a snapshot before sizing with whatever layout exists.</summary>
+  private static readonly TimeSpan FirstShowFallbackDelay = TimeSpan.FromSeconds(5);
+
+  /// <summary>True while the first show is visible but waiting for the first snapshot before sizing.</summary>
+  private bool _firstShowSizingPending;
+
+  /// <summary>How long after the first show the window keeps re-fitting as late rows arrive.</summary>
+  private const long FirstShowSettleMs = 3000;
+
+  /// <summary>Timestamp (milliseconds) after which first-show settling stops.</summary>
+  private long _firstShowSettleUntilTicks;
+
+  /// <summary>True once at least one snapshot has been applied to the view model.</summary>
+  private bool _hasSnapshot;
+
+  /// <summary>Completes the deferred first-show sizing if no snapshot arrives in time.</summary>
+  private readonly DispatcherTimer _firstShowFallbackTimer;
+
   // Shell-owned settings (kept in sync with the AppSettings snapshot).
   private bool _minimizeToTrayOnMinimize;
   private bool _alwaysOnTop;
@@ -107,6 +125,9 @@ public partial class MainWindow : Window
   {
     InitializeComponent();
 
+    _firstShowFallbackTimer = new DispatcherTimer { Interval = FirstShowFallbackDelay };
+    _firstShowFallbackTimer.Tick += FirstShowFallbackTimer_Tick;
+
     FitToWorkArea();
 
     _viewModel = viewModel;
@@ -148,6 +169,7 @@ public partial class MainWindow : Window
 
     UpdateMenuButtonState();
     UpdateMenuTabStates();
+    RefreshPawnIoState();
   }
 
   private void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -240,6 +262,18 @@ public partial class MainWindow : Window
   /// <summary>Raised when closing the window should shut the whole app down.</summary>
   public event Action? ExitRequested;
 
+  /// <summary>
+  /// Raised before PawnIO is uninstalled so the hardware monitor can release
+  /// its driver handle and let the uninstaller stop/unload the driver.
+  /// </summary>
+  public event Action? HardwarePauseRequested;
+
+  /// <summary>
+  /// Raised after a PawnIO install/uninstall finishes so the hardware monitor
+  /// can re-open and re-enumerate sensors.
+  /// </summary>
+  public event Action? HardwareRefreshRequested;
+
   public bool AllowClose { get; set; }
 
   public void ShowSettings(AppSettings settings)
@@ -264,10 +298,31 @@ public partial class MainWindow : Window
 
     if (!_positioned)
     {
-      var area = SystemParameters.WorkArea;
-      Left = area.Left + Math.Max(0, (area.Width - Width) / 2);
-      Top = area.Top + Math.Max(0, (area.Height - Height) / 2);
-      _positioned = true;
+      // Hide the default-height window until the first snapshot has been laid
+      // out, so the sizing pass measures every row that will be shown.
+      Opacity = 0;
+
+      try
+      {
+        Show();
+      }
+      catch
+      {
+        // The tray menu can try again.
+      }
+
+      if (_hasSnapshot)
+      {
+        CompleteFirstShowSizing();
+      }
+      else
+      {
+        _firstShowSizingPending = true;
+        if (!_firstShowFallbackTimer.IsEnabled)
+        {
+          _firstShowFallbackTimer.Start();
+        }
+      }
     }
 
     // Ensure window is in a valid state before showing
@@ -309,9 +364,106 @@ public partial class MainWindow : Window
     }), DispatcherPriority.Loaded);
   }
 
+  /// <summary>
+  /// Sizes the window to its content on the first show: the full content when it
+  /// fits in the work area, otherwise down to the first live-monitoring card.
+  /// Keeps the current height when layout is not ready yet.
+  /// </summary>
+  private void ApplyFirstShowHeight()
+  {
+    if (RootGrid.ActualHeight <= 0 || StatusCard.ActualHeight <= 0)
+    {
+      return;
+    }
+
+    var chrome = ActualHeight - RootGrid.ActualHeight;
+    if (chrome <= 0)
+    {
+      return;
+    }
+
+    var headerHeight = AppHeader.ActualHeight;
+    var fullContentHeight = StatusContent.DesiredSize.Height;
+    var firstCardHeight = StatusContent.Margin.Top + StatusCard.ActualHeight + StatusContent.Margin.Bottom;
+    var workAreaHeight = SystemParameters.WorkArea.Height;
+
+    Height = InitialWindowSizing.ComputeHeight(
+        fullContentHeight,
+        firstCardHeight,
+        headerHeight,
+        chrome,
+        workAreaHeight,
+        MinHeight);
+  }
+
+  /// <summary>
+  /// Completes the deferred first-show sizing: measures the layout (now including
+  /// the first snapshot's rows), sizes the window, centers it on the work area and
+  /// reveals it. Does nothing while the window is not visible, keeping the sizing
+  /// pending for the next show.
+  /// </summary>
+  private void CompleteFirstShowSizing()
+  {
+    if (!IsVisible)
+    {
+      return;
+    }
+
+    _firstShowFallbackTimer.Stop();
+    _firstShowSizingPending = false;
+
+    UpdateLayout();
+    ApplyFirstShowHeight();
+    CenterOnWorkArea();
+
+    _firstShowSettleUntilTicks = Environment.TickCount64 + FirstShowSettleMs;
+    _positioned = true;
+    Opacity = 1;
+  }
+
+  /// <summary>Centers the window on the current work area.</summary>
+  private void CenterOnWorkArea()
+  {
+    var area = SystemParameters.WorkArea;
+    Left = area.Left + Math.Max(0, (area.Width - Width) / 2);
+    Top = area.Top + Math.Max(0, (area.Height - Height) / 2);
+  }
+
+  /// <summary>Fallback for the first show: sizes with whatever layout exists if no snapshot arrives.</summary>
+  private void FirstShowFallbackTimer_Tick(object? sender, EventArgs e)
+  {
+    _firstShowFallbackTimer.Stop();
+    if (IsVisible)
+    {
+      CompleteFirstShowSizing();
+    }
+  }
+
+  /// <summary>Applies a monitor snapshot and completes any pending first-show sizing.</summary>
   public void UpdateSnapshot(SystemSnapshot snapshot)
   {
     _viewModel.UpdateSnapshot(snapshot);
+    _hasSnapshot = true;
+
+    if (_firstShowSizingPending && IsVisible)
+    {
+      CompleteFirstShowSizing();
+      return;
+    }
+
+    // While the first show is still settling, a row that only appears on a
+    // later snapshot (e.g. a sensor that reports after the first tick) would
+    // clip the card, so re-fit the height before the user resizes the window.
+    if (_positioned && IsVisible && Environment.TickCount64 < _firstShowSettleUntilTicks)
+    {
+      UpdateLayout();
+      var previousHeight = Height;
+      ApplyFirstShowHeight();
+      if (Math.Abs(Height - previousHeight) > 0.5)
+      {
+        CenterOnWorkArea();
+      }
+    }
   }
 
   /// <summary>Aligns the overlay display dropdown with an external change, e.g. the switch-monitor hotkey.</summary>
@@ -906,6 +1058,37 @@ public partial class MainWindow : Window
     HideAboutPanel(animate: true, onHidden: ShowPendingPanel);
   }
 
+  private void RefreshPawnIoState() => _viewModel.SetPawnIoVersion(PrerequisiteService.GetPawnIoVersion());
+
+  private async void PawnIoAction_Click(object sender, RoutedEventArgs e)
+  {
+    if (_viewModel.IsPawnIoBusy) return;
+
+    var installed = _viewModel.IsPawnIoInstalled;
+    var heading = installed ? "Uninstall PawnIO?" : "Install PawnIO?";
+    var message = installed
+        ? "System Monitor will run \"winget uninstall namazso.PawnIO\". CPU temperature and clock speed stay hidden until PawnIO is installed again."
+        : "System Monitor will run \"winget install namazso.PawnIO\" to install the PawnIO kernel driver. Restart System Monitor afterwards to show CPU temperature and clock speed.";
+    if (!ConfirmDialog.Show(this, heading, message)) return;
+
+    _viewModel.SetPawnIoBusy(true);
+    _viewModel.SetPawnIoMessage(null);
+    if (installed) { HardwarePauseRequested?.Invoke(); }
+    try
+    {
+      var result = installed
+          ? await PrerequisiteService.UninstallPawnIoAsync()
+          : await PrerequisiteService.InstallPawnIoAsync();
+      _viewModel.SetPawnIoMessage(result.Message);
+    }
+    finally
+    {
+      _viewModel.SetPawnIoBusy(false);
+      RefreshPawnIoState();
+      HardwareRefreshRequested?.Invoke();
+    }
+  }
+
   /// <summary>
   /// Esc closes the open menu page (mirroring its header ✕ button) or, when no page is
   /// open, closes the menu itself.
@@ -1001,6 +1184,11 @@ public partial class MainWindow : Window
     if (page == MenuPage.Settings)
     {
       LoadShellIntoPanel();
+    }
+
+    if (page == MenuPage.About)
+    {
+      RefreshPawnIoState();
     }
 
     _activeMenuPage = page;

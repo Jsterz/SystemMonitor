@@ -10,4 +10,5 @@ public sealed record GpuStats(
     double? VramUsedMb,
     double? VramTotalMb,
     double? FanRpm,
-    double? VramTempC = null);
+    double? VramTempC = null,
+    double? PowerW = null);

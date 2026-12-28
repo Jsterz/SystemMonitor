@@ -56,7 +56,6 @@ public sealed class CpuUsageReader
 public readonly record struct MemoryReading(
     double UsedGb,
     double TotalGb,
-    double UsagePercent,
     int? SpeedMhz);
 
 public static class MemoryReader
@@ -80,14 +79,10 @@ public static class MemoryReader
     const double bytesPerGb = 1024.0 * 1024.0 * 1024.0;
     var total = status.ullTotalPhys / bytesPerGb;
     var used = (status.ullTotalPhys - status.ullAvailPhys) / bytesPerGb;
-    var percent = status.ullTotalPhys > 0
-        ? (status.ullTotalPhys - status.ullAvailPhys) * 100.0 / status.ullTotalPhys
-        : 0.0;
 
     return new MemoryReading(
         used,
         total,
-        Math.Clamp(percent, 0.0, 100.0),
         ReadSpeedMhz());
   }
 

@@ -10,8 +10,6 @@ public readonly record struct HardwareReading(
     double? GpuTempC,
     string? GpuName,
     string Status,
-    bool CpuDetected,
-    bool GpuDetected,
     bool GpuIsIntegrated,
     double? CpuClockMhz = null,
     double? FanRpm = null,
@@ -20,7 +18,10 @@ public readonly record struct HardwareReading(
     double? GpuVramTotalMb = null,
     double? GpuFanRpm = null,
     IReadOnlyList<GpuStats>? Gpus = null,
-    double? GpuVramTempC = null);
+    double? GpuVramTempC = null,
+    IReadOnlySet<string>? AvailableItems = null,
+    HardwareDiagnostics? Diagnostics = null,
+    double? GpuPowerW = null);
 
 public sealed class HardwareMonitorService : IDisposable
 {
@@ -42,21 +43,35 @@ public sealed class HardwareMonitorService : IDisposable
   private bool _disposed;
   private double? _lastCpuTempC;
   private DateTime _lastCpuTempUtc = DateTime.MinValue;
+  private bool _cpuTempAvailable;
+  private IReadOnlySet<string>? _lastAvailableItems;
+  private double? _lastThermalZoneC;
+  private DateTime _lastThermalZoneAttemptUtc = DateTime.MinValue;
+  private bool _lastThermalZoneSucceeded;
+  private HardwareDiagnostics? _lastDiagnostics;
 
   public HardwareReading Read()
   {
     lock (_gate)
     {
+      var pawnIoVersion = ReadPawnIoVersion();
+
       if (_disposed)
       {
-        return new HardwareReading(null, null, null, null, null, "Stopped", false, false, false);
+        return new HardwareReading(
+            null, null, null, null, null, "Stopped", false,
+            AvailableItems: _lastAvailableItems,
+            Diagnostics: _lastDiagnostics ?? CreateDiagnostics(null, pawnIoVersion));
       }
 
       EnsureOpen();
 
       if (!_opened || _computer is null)
       {
-        return new HardwareReading(null, null, null, null, null, _status, false, false, false);
+        return new HardwareReading(
+            null, null, null, null, null, _status, false,
+            AvailableItems: _lastAvailableItems,
+            Diagnostics: _lastDiagnostics ?? CreateDiagnostics(null, pawnIoVersion));
       }
 
       try
@@ -86,7 +101,8 @@ public sealed class HardwareMonitorService : IDisposable
                 ReadGpuVramUsedMb(gpu),
                 ReadGpuVramTotalMb(gpu),
                 ReadGpuFanRpm(gpu),
-                ReadGpuVramTempC(gpu)))
+                ReadGpuVramTempC(gpu),
+                ReadGpuPowerW(gpu)))
             .ToList();
 
         // _primaryGpu is the external GPU chosen when the sensors opened.
@@ -108,10 +124,14 @@ public sealed class HardwareMonitorService : IDisposable
                 g.VramUsedMb,
                 g.VramTotalMb,
                 g.FanRpm,
-                g.VramTempC))
+                g.VramTempC,
+                g.PowerW))
             .ToList();
 
         var status = BuildStatus(cpuTemp, gpuReadings);
+        _lastAvailableItems = BuildAvailableItems(displayed, gpuReadings, cpuTemp, cpuClock, fanRpm);
+        var diagnostics = CreateDiagnostics(cpuTemp, pawnIoVersion);
+        _lastDiagnostics = diagnostics;
         return new HardwareReading(
             cpuTemp,
             _cpu?.Name,
@@ -119,8 +139,6 @@ public sealed class HardwareMonitorService : IDisposable
             displayed?.TempC,
             displayed?.Name,
             status,
-            _cpu is not null,
-            gpuReadings.Count > 0,
             displayed?.IsIntegrated ?? false,
             cpuClock,
             fanRpm,
@@ -129,16 +147,43 @@ public sealed class HardwareMonitorService : IDisposable
             displayed?.VramTotalMb,
             displayed?.FanRpm,
             gpus,
-            displayed?.VramTempC);
+            displayed?.VramTempC,
+            _lastAvailableItems,
+            diagnostics,
+            displayed?.PowerW);
       }
       catch (Exception)
       {
         CloseComputer();
         _nextRetryUtc = DateTime.UtcNow.AddSeconds(15);
         _status = "Hardware sensors unavailable. Retrying…";
-        return new HardwareReading(null, null, null, null, null, _status, false, false, false);
+        return new HardwareReading(
+            null, null, null, null, null, _status, false,
+            AvailableItems: _lastAvailableItems,
+            Diagnostics: _lastDiagnostics ?? CreateDiagnostics(null, pawnIoVersion));
       }
     }
+  }
+
+  private static Version? ReadPawnIoVersion()
+  {
+    // LibreHardwareMonitor.PawnIo.PawnIo.Version is statically cached for the
+    // process, so it stays stale after PawnIO is installed or uninstalled.
+    // Read the registry fresh instead; GetPawnIoVersion returns null on error.
+    return PrerequisiteService.GetPawnIoVersion();
+  }
+
+  internal static HardwareDiagnostics CreateDiagnostics(
+      double? cpuTempC,
+      Version? pawnIoVersion)
+  {
+    return new HardwareDiagnostics(
+        PawnIoInstalled: pawnIoVersion is not null,
+        PawnIoVersion: pawnIoVersion,
+        CpuTempReason: HardwareDiagnosticsText.ResolveCpuTempReason(
+            cpuTempC.HasValue,
+            pawnIoVersion is not null,
+            pawnIoVersion));
   }
 
   private void EnsureOpen()
@@ -331,32 +376,88 @@ public sealed class HardwareMonitorService : IDisposable
 
   private double? ReadCpuTemperature()
   {
-    if (_cpu is null)
+    if (_cpu is not null)
     {
-      return null;
+      var sensors = EnumerateSensors(_cpu)
+          .Where(s => s.SensorType == SensorType.Temperature && IsValidTemperature(s.Value))
+          .ToList();
+
+      if (sensors.Count > 0)
+      {
+        var best = sensors
+            .OrderByDescending(s => TemperatureScore(s.Name))
+            .First();
+
+        if (best.Value is { } value)
+        {
+          return RememberCpuTemperature(value);
+        }
+      }
     }
 
-    var sensors = _cpu.Sensors
+    var extraSensors = _extraHardware
+        .SelectMany(EnumerateSensors)
         .Where(s => s.SensorType == SensorType.Temperature && IsValidTemperature(s.Value))
+        .Where(s =>
+            s.Name.Contains("CPU", StringComparison.OrdinalIgnoreCase) ||
+            s.Name.Contains("Package", StringComparison.OrdinalIgnoreCase) ||
+            s.Name.Contains("Tctl", StringComparison.OrdinalIgnoreCase) ||
+            s.Name.Contains("Tdie", StringComparison.OrdinalIgnoreCase))
         .ToList();
 
-    if (sensors.Count == 0)
+    if (extraSensors.Count > 0)
     {
-      return CachedCpuTemperature();
+      var best = extraSensors
+          .OrderByDescending(s => TemperatureScore(s.Name))
+          .First();
+
+      if (best.Value is { } value)
+      {
+        return RememberCpuTemperature(value);
+      }
     }
 
-    var best = sensors
-        .OrderByDescending(s => TemperatureScore(s.Name))
-        .First();
-
-    if (best.Value is { } value)
+    if (ReadThermalZoneCelsius() is { } wmiValue)
     {
-      _lastCpuTempC = value;
-      _lastCpuTempUtc = DateTime.UtcNow;
-      return value;
+      return RememberCpuTemperature(wmiValue);
     }
 
     return CachedCpuTemperature();
+  }
+
+  private double RememberCpuTemperature(double value)
+  {
+    _lastCpuTempC = value;
+    _lastCpuTempUtc = DateTime.UtcNow;
+    _cpuTempAvailable = true;
+    return value;
+  }
+
+  /// <summary>
+  /// Reads the ACPI thermal zone fallback, refreshing a successful reading at
+  /// most every 2 seconds and retrying failures at most every 60 seconds.
+  /// </summary>
+  private double? ReadThermalZoneCelsius()
+  {
+    var now = DateTime.UtcNow;
+
+    if (_lastThermalZoneAttemptUtc != DateTime.MinValue)
+    {
+      var minInterval = _lastThermalZoneSucceeded
+          ? TimeSpan.FromSeconds(2)
+          : TimeSpan.FromSeconds(60);
+
+      if (now - _lastThermalZoneAttemptUtc < minInterval)
+      {
+        return _lastThermalZoneSucceeded ? _lastThermalZoneC : null;
+      }
+    }
+
+    var value = ThermalZoneReader.TryReadCelsius();
+    _lastThermalZoneAttemptUtc = now;
+    _lastThermalZoneSucceeded = value.HasValue;
+    _lastThermalZoneC = value;
+    return value;
   }
 
   /// <summary>
@@ -419,29 +520,27 @@ public sealed class HardwareMonitorService : IDisposable
 
   private double? ReadCpuClockMhz()
   {
-    if (_cpu is null)
+    if (_cpu is not null)
     {
-      return null;
+      var clocks = EnumerateSensors(_cpu)
+          .Where(s => s.SensorType == SensorType.Clock && s.Value is > 200 and < 7000)
+          .ToList();
+
+      if (clocks.Count > 0)
+      {
+        // Prefer core/package clocks over bus or memory clocks.
+        var cores = clocks
+            .Where(s =>
+                s.Name.Contains("Core", StringComparison.OrdinalIgnoreCase) ||
+                s.Name.Contains("CPU", StringComparison.OrdinalIgnoreCase) ||
+                s.Name.Contains("Package", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var candidates = cores.Count > 0 ? cores : clocks;
+        return candidates.Max(s => (double)s.Value!.Value);
+      }
     }
 
-    var clocks = EnumerateSensors(_cpu)
-        .Where(s => s.SensorType == SensorType.Clock && s.Value is > 200 and < 7000)
-        .ToList();
-
-    if (clocks.Count == 0)
-    {
-      return null;
-    }
-
-    // Prefer core/package clocks over bus or memory clocks.
-    var cores = clocks
-        .Where(s =>
-            s.Name.Contains("Core", StringComparison.OrdinalIgnoreCase) ||
-            s.Name.Contains("CPU", StringComparison.OrdinalIgnoreCase) ||
-            s.Name.Contains("Package", StringComparison.OrdinalIgnoreCase))
-        .ToList();
-    var candidates = cores.Count > 0 ? cores : clocks;
-    return candidates.Max(s => (double)s.Value!.Value);
+    return WindowsCpuClockReader.TryReadMhz();
   }
 
   private static double? ReadGpuClockMhz(IHardware gpu)
@@ -479,7 +578,7 @@ public sealed class HardwareMonitorService : IDisposable
   private static double? ReadGpuVramUsedMb(IHardware gpu)
   {
     var sensors = EnumerateSensors(gpu)
-        .Where(s => IsMemorySensorType(s.SensorType) && s.Value is > 0)
+        .Where(s => IsMemorySensorType(s.SensorType) && s.Value is >= 0)
         .ToList();
 
     var used = sensors.FirstOrDefault(s =>
@@ -519,11 +618,52 @@ public sealed class HardwareMonitorService : IDisposable
   private static double? ReadGpuFanRpm(IHardware gpu)
   {
     var fans = EnumerateSensors(gpu)
-        .Where(s => s.SensorType == SensorType.Fan && s.Value is > 0)
+        .Where(s => s.SensorType == SensorType.Fan && s.Value is >= 0)
         .Select(s => (double)s.Value!.Value)
         .ToList();
 
     return fans.Count > 0 ? fans.Max() : null;
+  }
+
+  private static double? ReadGpuPowerW(IHardware gpu)
+  {
+    return SelectGpuPowerW(EnumerateSensors(gpu)
+        .Where(s => s.SensorType == SensorType.Power)
+        .Select(s => (s.Name, s.Value.HasValue ? (double?)s.Value.Value : null)));
+  }
+
+  internal static double? SelectGpuPowerW(
+      IEnumerable<(string Name, double? Value)> sensors)
+  {
+    var candidates = sensors
+        .Where(s => s.Value is >= 0 and <= 1000)
+        .ToList();
+
+    if (candidates.Count == 0)
+    {
+      return null;
+    }
+
+    var preferred = candidates.FirstOrDefault(s =>
+        s.Name.Contains("GPU", StringComparison.OrdinalIgnoreCase) &&
+        (s.Name.Contains("Package", StringComparison.OrdinalIgnoreCase) ||
+         s.Name.Contains("Board", StringComparison.OrdinalIgnoreCase) ||
+         s.Name.Contains("Power", StringComparison.OrdinalIgnoreCase)));
+
+    if (preferred.Name is not null)
+    {
+      return preferred.Value;
+    }
+
+    var gpu = candidates.FirstOrDefault(s =>
+        s.Name.Contains("GPU", StringComparison.OrdinalIgnoreCase));
+
+    if (gpu.Name is not null)
+    {
+      return gpu.Value;
+    }
+
+    return candidates[0].Value;
   }
 
   private double? ReadOverallFanRpm(IReadOnlyList<GpuReading> gpuReadings)
@@ -533,14 +673,14 @@ public sealed class HardwareMonitorService : IDisposable
     if (_cpu is not null)
     {
       fans.AddRange(EnumerateSensors(_cpu)
-          .Where(s => s.SensorType == SensorType.Fan && s.Value is > 0)
+          .Where(s => s.SensorType == SensorType.Fan && s.Value is >= 0)
           .Select(s => (double)s.Value!.Value));
     }
 
     foreach (var hardware in _extraHardware)
     {
       fans.AddRange(EnumerateSensors(hardware)
-          .Where(s => s.SensorType == SensorType.Fan && s.Value is > 0)
+          .Where(s => s.SensorType == SensorType.Fan && s.Value is >= 0)
           .Select(s => (double)s.Value!.Value));
     }
 
@@ -553,6 +693,117 @@ public sealed class HardwareMonitorService : IDisposable
     }
 
     return fans.Count > 0 ? fans.Max() : null;
+  }
+
+  private IReadOnlySet<string> BuildAvailableItems(
+      GpuReading? displayed,
+      IReadOnlyList<GpuReading> gpuReadings,
+      double? cpuTemp,
+      double? cpuClock,
+      double? fanRpm)
+  {
+    var available = new HashSet<string>(StringComparer.Ordinal);
+
+    if (displayed is not null)
+    {
+      AddGpuCapabilities(
+          available,
+          usageId: "gpu",
+          prefix: "gpu",
+          displayed.UsagePercent,
+          displayed.TempC,
+          displayed.ClockMhz,
+          displayed.VramUsedMb,
+          displayed.VramTotalMb,
+          displayed.VramTempC,
+          displayed.FanRpm,
+          includeVramTemp: true,
+          powerW: displayed.PowerW);
+    }
+
+    if (gpuReadings.Count > 1)
+    {
+      var second = gpuReadings[1];
+      AddGpuCapabilities(
+          available,
+          usageId: "gpu2.usage",
+          prefix: "gpu2",
+          second.UsagePercent,
+          second.TempC,
+          second.ClockMhz,
+          second.VramUsedMb,
+          second.VramTotalMb,
+          second.VramTempC,
+          second.FanRpm,
+          includeVramTemp: false);
+    }
+
+    if (cpuTemp.HasValue || _cpuTempAvailable)
+    {
+      available.Add("cpu.temp");
+    }
+
+    if (cpuClock.HasValue)
+    {
+      available.Add("cpu.clock");
+    }
+
+    if (fanRpm.HasValue)
+    {
+      available.Add("fan");
+    }
+
+    return available;
+  }
+
+  internal static void AddGpuCapabilities(
+      ISet<string> available,
+      string usageId,
+      string prefix,
+      double? usagePercent,
+      double? tempC,
+      double? clockMhz,
+      double? vramUsedMb,
+      double? vramTotalMb,
+      double? vramTempC,
+      double? fanRpm,
+      bool includeVramTemp,
+      double? powerW = null)
+  {
+    if (usagePercent.HasValue)
+    {
+      available.Add(usageId);
+    }
+
+    if (tempC.HasValue)
+    {
+      available.Add(prefix + ".temp");
+    }
+
+    if (clockMhz.HasValue)
+    {
+      available.Add(prefix + ".clock");
+    }
+
+    if (vramUsedMb.HasValue && vramTotalMb.HasValue)
+    {
+      available.Add(prefix + ".vram");
+    }
+
+    if (includeVramTemp && vramTempC.HasValue)
+    {
+      available.Add(prefix + ".vramtemp");
+    }
+
+    if (fanRpm.HasValue)
+    {
+      available.Add(prefix + ".fan");
+    }
+
+    if (powerW.HasValue)
+    {
+      available.Add(prefix + ".power");
+    }
   }
 
   private static IEnumerable<ISensor> EnumerateSensors(IHardware hardware)
@@ -645,6 +896,44 @@ public sealed class HardwareMonitorService : IDisposable
     _extraHardware.Clear();
     _primaryGpu = null;
     _opened = false;
+    _cpuTempAvailable = false;
+    _lastCpuTempC = null;
+    _lastCpuTempUtc = DateTime.MinValue;
+    _lastThermalZoneC = null;
+    _lastThermalZoneAttemptUtc = DateTime.MinValue;
+    _lastThermalZoneSucceeded = false;
+  }
+
+  /// <summary>
+  /// Closes the open monitor and clears cached diagnostics so the next
+  /// <see cref="Read"/> re-opens and re-enumerates sensors. When
+  /// <paramref name="holdClosedFor"/> is positive, reopening is deferred for
+  /// that long while the last known capabilities are kept so rows stay
+  /// visible; otherwise stale capabilities are cleared so optional rows hide
+  /// if the reopen fails.
+  /// </summary>
+  public void Reset(TimeSpan? holdClosedFor = null)
+  {
+    lock (_gate)
+    {
+      if (_disposed)
+      {
+        return;
+      }
+
+      CloseComputer();
+      _lastDiagnostics = null;
+
+      if (holdClosedFor is { } hold && hold > TimeSpan.Zero)
+      {
+        _nextRetryUtc = DateTime.UtcNow + hold;
+      }
+      else
+      {
+        _nextRetryUtc = DateTime.MinValue;
+        _lastAvailableItems = new HashSet<string>(StringComparer.Ordinal);
+      }
+    }
   }
 
   public void Dispose()
@@ -671,5 +960,6 @@ public sealed class HardwareMonitorService : IDisposable
       double? VramUsedMb,
       double? VramTotalMb,
       double? FanRpm,
-      double? VramTempC);
+      double? VramTempC,
+      double? PowerW);
 }

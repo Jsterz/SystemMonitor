@@ -16,11 +16,9 @@ public sealed class OverlayItemViewModel : ObservableObject
   private Brush _barTrackBrush = OverlayColors.CreateBrush(OverlayColors.DefaultBarsAndGraph);
 
   private string? _valueText = string.Empty;
-  private string? _secondaryText = string.Empty;
   private string? _subtitleText = string.Empty;
   private double _barValue;
   private bool _hasValue;
-  private bool _hasSecondary;
   private bool _hasSubtitle;
   private string? _fpsText = string.Empty;
   private string? _averageText = string.Empty;
@@ -65,28 +63,7 @@ public sealed class OverlayItemViewModel : ObservableObject
   public OverlayElementViewModel Bar { get; }
 
   /// <summary>Compact label drawn inside the overlay row (e.g. "CPU TEMP").</summary>
-  public string DefaultRowLabel => Definition.Id switch
-  {
-    "fps" => "FPS",
-    "cpu" => "CPU",
-    "gpu" => "GPU",
-    "ram" => "RAM",
-    "target" => "TARGET",
-    "cpu.temp" => "CPU TEMP",
-    "cpu.clock" => "CPU CLOCK",
-    "fan" => "FAN",
-    "gpu.temp" => "GPU TEMP",
-    "gpu.clock" => "GPU CLOCK",
-    "gpu.vram" => "VRAM",
-    "gpu.vramtemp" => "VRAM TEMP",
-    "gpu.fan" => "GPU FAN",
-    "gpu2.usage" => "GPU 2",
-    "gpu2.temp" => "GPU 2 TEMP",
-    "gpu2.clock" => "GPU 2 CLOCK",
-    "gpu2.vram" => "VRAM 2",
-    "gpu2.fan" => "GPU 2 FAN",
-    _ => Definition.Label.ToUpperInvariant()
-  };
+  public string DefaultRowLabel => OverlayItemSupport.BaseRowLabel(Definition.Id);
 
   private string? _rowLabelOverride;
 
@@ -98,16 +75,6 @@ public sealed class OverlayItemViewModel : ObservableObject
 
   public void SetRowLabelOverride(string? label) =>
       SetProperty(ref _rowLabelOverride, label, nameof(RowLabel));
-
-  public string BarColorTarget => Definition.Id switch
-  {
-    "cpu" => nameof(OverlayColorTarget.CpuBar),
-    "gpu" or "gpu.vram" or "gpu2.usage" or "gpu2.vram" => nameof(OverlayColorTarget.GpuBar),
-    "ram" => nameof(OverlayColorTarget.RamBar),
-    _ => nameof(OverlayColorTarget.Text)
-  };
-
-  public string LabelColorTarget => nameof(OverlayColorTarget.Heading);
 
   /// <summary>Vertical gap below every row; identical for all presentations so rows line up.</summary>
   public const double RowSpacing = 6;
@@ -123,26 +90,10 @@ public sealed class OverlayItemViewModel : ObservableObject
     get => _valueText;
     private set
     {
-      var cleaned = NormalizeDisplay(value);
+      var cleaned = NormalizeValue(value);
       if (SetProperty(ref _valueText, cleaned))
       {
         HasValue = cleaned.Length > 0;
-      }
-    }
-  }
-
-  public string? SecondaryText
-  {
-    get => _secondaryText;
-    private set
-    {
-      // A null secondary value means "not applicable" (for example RAM has
-      // no temperature); keep that row's separator hidden. An empty or
-      // missing value is still rendered as "-" so the row keeps its shape.
-      var cleaned = value is null ? string.Empty : NormalizeDisplay(value);
-      if (SetProperty(ref _secondaryText, cleaned))
-      {
-        HasSecondary = cleaned.Length > 0;
       }
     }
   }
@@ -154,7 +105,7 @@ public sealed class OverlayItemViewModel : ObservableObject
     {
       // A null subtitle means "not applicable"; an empty/missing value is
       // rendered as "-" so every bar row keeps the mockup's two-line shape.
-      var cleaned = value is null ? string.Empty : NormalizeDisplay(value);
+      var cleaned = value is null ? string.Empty : NormalizeSubtitle(value);
       if (SetProperty(ref _subtitleText, cleaned))
       {
         HasSubtitle = cleaned.Length > 0;
@@ -175,8 +126,31 @@ public sealed class OverlayItemViewModel : ObservableObject
     }
   }
 
-  /// <summary>Hides items whose value is unavailable instead of showing placeholder dashes.</summary>
-  public Visibility ItemVisibility => HasValue ? Visibility.Visible : Visibility.Collapsed;
+  /// <summary>True when the item is backed by a supported sensor/reading.</summary>
+  public bool IsSupported { get; private set; } = true;
+
+  /// <summary>
+  /// Marks whether the item is supported by the current hardware. Unsupported
+  /// items (sensor absent on this PC) collapse even when a value is present;
+  /// supported items stay visible.
+  /// </summary>
+  public void SetSupported(bool supported)
+  {
+    if (IsSupported != supported)
+    {
+      IsSupported = supported;
+      OnPropertyChanged(nameof(IsSupported));
+    }
+
+    OnPropertyChanged(nameof(ItemVisibility));
+  }
+
+  /// <summary>
+  /// A supported item always keeps its row space, even before a value arrives,
+  /// so the overlay does not resize when values are scanned. Unsupported items
+  /// (sensor absent on this PC) stay collapsed.
+  /// </summary>
+  public Visibility ItemVisibility => IsSupported ? Visibility.Visible : Visibility.Collapsed;
 
   /// <summary>True when the FPS average is available and should be shown.</summary>
   public bool HasAverage
@@ -191,7 +165,8 @@ public sealed class OverlayItemViewModel : ObservableObject
     }
   }
 
-  public Visibility AverageVisibility => HasAverage ? Visibility.Visible : Visibility.Collapsed;
+  /// <summary>AVG column stays reserved; the whole FPS row hides through <see cref="ItemVisibility"/> when unsupported.</summary>
+  public Visibility AverageVisibility => Visibility.Visible;
 
   /// <summary>True when the FPS 1% low is available and should be shown.</summary>
   public bool HasLow
@@ -206,24 +181,13 @@ public sealed class OverlayItemViewModel : ObservableObject
     }
   }
 
-  public Visibility LowVisibility => HasLow ? Visibility.Visible : Visibility.Collapsed;
+  /// <summary>1% LOW column stays reserved; the whole FPS row hides through <see cref="ItemVisibility"/> when unsupported.</summary>
+  public Visibility LowVisibility => Visibility.Visible;
 
   public double BarValue
   {
     get => _barValue;
     private set => SetProperty(ref _barValue, Math.Clamp(value, 0, 100));
-  }
-
-  public bool HasSecondary
-  {
-    get => _hasSecondary;
-    private set
-    {
-      if (SetProperty(ref _hasSecondary, value))
-      {
-        OnPropertyChanged(nameof(SecondaryVisibility));
-      }
-    }
   }
 
   public bool HasSubtitle
@@ -238,8 +202,6 @@ public sealed class OverlayItemViewModel : ObservableObject
     }
   }
 
-  public Visibility SecondaryVisibility => HasSecondary ? Visibility.Visible : Visibility.Collapsed;
-
   public Visibility SubtitleVisibility => HasSubtitle ? Visibility.Visible : Visibility.Collapsed;
 
   public string? FpsText
@@ -247,7 +209,7 @@ public sealed class OverlayItemViewModel : ObservableObject
     get => _fpsText;
     private set
     {
-      var cleaned = NormalizeDisplay(value);
+      var cleaned = NormalizeValue(value);
       if (SetProperty(ref _fpsText, cleaned))
       {
         HasValue = cleaned.Length > 0;
@@ -260,7 +222,7 @@ public sealed class OverlayItemViewModel : ObservableObject
     get => _averageText;
     private set
     {
-      var cleaned = NormalizeDisplay(value);
+      var cleaned = NormalizeValue(value);
       if (SetProperty(ref _averageText, cleaned))
       {
         HasAverage = cleaned.Length > 0;
@@ -273,7 +235,7 @@ public sealed class OverlayItemViewModel : ObservableObject
     get => _lowText;
     private set
     {
-      var cleaned = NormalizeDisplay(value);
+      var cleaned = NormalizeValue(value);
       if (SetProperty(ref _lowText, cleaned))
       {
         HasLow = cleaned.Length > 0;
@@ -282,11 +244,27 @@ public sealed class OverlayItemViewModel : ObservableObject
   }
 
   /// <summary>
-  /// Treats an empty value or the legacy "--" placeholder as "no data" and
-  /// renders it as "-" so every enabled row keeps the mockup's layout
-  /// instead of collapsing. A real "0" is preserved as "0".
+  /// Treats an empty value, the legacy "--" placeholder, or a lone "-" as
+  /// "no data" so the value stays blank instead of rendering a placeholder.
+  /// A real "0" is preserved as "0".
   /// </summary>
-  private static string NormalizeDisplay(string? text)
+  private static string NormalizeValue(string? text)
+  {
+    if (string.IsNullOrWhiteSpace(text))
+    {
+      return string.Empty;
+    }
+
+    var trimmed = text.Trim();
+    return trimmed is "--" or "-" ? string.Empty : trimmed;
+  }
+
+  /// <summary>
+  /// Subtitle normalization keeps the bar row's two-line shape: a non-null
+  /// empty or legacy "--" subtitle renders as "-". Null is handled by the
+  /// caller and stays hidden.
+  /// </summary>
+  private static string NormalizeSubtitle(string? text)
   {
     if (string.IsNullOrWhiteSpace(text))
     {
@@ -374,23 +352,21 @@ public sealed class OverlayItemViewModel : ObservableObject
   public void SetBarRow(
       string? subtitle,
       string? value,
-      string? secondary,
       Brush secondaryBrush,
       double barValue)
   {
     // Keep nulls distinct from empty strings: null means "not applicable"
-    // (hidden), while an empty/missing value is rendered as "-".
+    // (hidden), while a non-null empty subtitle is rendered as "-". The
+    // value stays blank when empty while the row keeps its space.
     SubtitleText = subtitle;
     ValueText = value;
-    SecondaryText = secondary;
     Value.SetDynamicBrushes(null, secondaryBrush);
     BarValue = barValue;
   }
 
-  public void SetValue(string? value, string? secondary, Brush? primaryBrush, Brush? secondaryBrush)
+  public void SetValue(string? value, Brush? primaryBrush, Brush? secondaryBrush)
   {
     ValueText = value;
-    SecondaryText = secondary;
     Value.SetDynamicBrushes(primaryBrush, secondaryBrush);
   }
 
@@ -398,11 +374,6 @@ public sealed class OverlayItemViewModel : ObservableObject
   {
     Value.SetPaletteBrush(brush);
     Value.SetDynamicBrushes(null, null);
-  }
-
-  public void SetSecondaryBrush(Brush brush)
-  {
-    Value.SetDynamicBrushes(null, brush);
   }
 
   public void SetFps(

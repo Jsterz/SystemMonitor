@@ -212,6 +212,12 @@ public static class OverlayItemCatalog
 
     // Gamer-focused additions — disabled by default.
     new OverlayItemDefinition(
+        "fps.frametime", "Frame time", "Core", OverlayItemPresentation.TextRow, false,
+        DefaultMonoFont, 11),
+    new OverlayItemDefinition(
+        "fps.low01", "0.1% low FPS", "Core", OverlayItemPresentation.TextRow, false,
+        DefaultMonoFont, 11),
+    new OverlayItemDefinition(
         "cpu.temp", "CPU temperature", "CPU", OverlayItemPresentation.TextRow, false,
         DefaultMonoFont, 11),
     new OverlayItemDefinition(
@@ -234,6 +240,9 @@ public static class OverlayItemCatalog
         DefaultMonoFont, 11),
     new OverlayItemDefinition(
         "gpu.fan", "GPU fan speed", "Cooling", OverlayItemPresentation.TextRow, false,
+        DefaultMonoFont, 11),
+    new OverlayItemDefinition(
+        "gpu.power", "GPU power", "GPU", OverlayItemPresentation.TextRow, false,
         DefaultMonoFont, 11),
     new OverlayItemDefinition(
         "gpu2.usage", "GPU 2 usage", "Multi-GPU", OverlayItemPresentation.BarRow, false,

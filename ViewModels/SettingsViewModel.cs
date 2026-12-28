@@ -50,32 +50,60 @@ public sealed class SettingsViewModel : ObservableObject
   private string _fpsStatus = "Starting FPS capture…";
   private string _cpuLiveText = "CPU  --";
   private string _gpuLiveText = "GPU  --";
-  private string _ramLiveText = "RAM  --";
-  private string _fpsLiveText = "FPS  --";
-  private string _targetLiveText = "--";
-  private string _cpuClockLiveText = "--";
-  private string _gpuClockLiveText = "--";
-  private string _gpuVramLiveText = "--";
-  private string _gpuVramTempLiveText = "--";
-  private string _gpuFanLiveText = "--";
+  private string _ramLiveText = string.Empty;
+  private string _fpsLiveText = string.Empty;
+  private string _targetLiveText = string.Empty;
+  private string _cpuClockLiveText = string.Empty;
+  private string _frameTimeLiveText = string.Empty;
+  private string _pointOnePercentLowLiveText = string.Empty;
+  private string _gpuClockLiveText = string.Empty;
+  private string _gpuVramLiveText = string.Empty;
+  private string _gpuVramTempLiveText = string.Empty;
+  private string _gpuFanLiveText = string.Empty;
   private string _ramSpeedLiveText = "--";
-  private string _fanLiveText = "--";
+  private string _fanLiveText = string.Empty;
   private bool _hasSecondGpu;
-  private string _secondGpuUsageLiveText = "--";
-  private string _secondGpuTempLiveText = "--";
-  private string _secondGpuClockLiveText = "--";
-  private string _secondGpuVramLiveText = "--";
-  private string _secondGpuFanLiveText = "--";
+  private string _secondGpuUsageLiveText = string.Empty;
+  private string _secondGpuTempLiveText = string.Empty;
+  private string _secondGpuClockLiveText = string.Empty;
+  private string _secondGpuVramLiveText = string.Empty;
+  private string _secondGpuFanLiveText = string.Empty;
   private string _cpuModelLiveText = "--";
   private string _gpuModelLiveText = "--";
   private string _secondGpuNameLiveText = "--";
   private string _ramSpecLiveText = "--";
   private string _firstGpuLabel = "GPU";
-  private string _firstGpuUsageLiveText = "--";
-  private string _firstGpuTempLiveText = "--";
-  private string _firstGpuClockLiveText = "--";
-  private string _firstGpuVramLiveText = "--";
-  private string _firstGpuFanLiveText = "--";
+  private string _firstGpuUsageLiveText = string.Empty;
+  private string _firstGpuTempLiveText = string.Empty;
+  private string _firstGpuClockLiveText = string.Empty;
+  private string _firstGpuVramLiveText = string.Empty;
+  private string _firstGpuPowerLiveText = string.Empty;
+  private string _firstGpuFanLiveText = string.Empty;
+  private string _cpuSensorNotice = string.Empty;
+  private bool _hasCpuSensorNotice;
+  private bool _hasFpsRow;
+  private bool _hasRamRow;
+  private bool _hasTargetRow;
+  private bool _hasCpuClockRow;
+  private bool _hasFrameTimeRow;
+  private bool _hasPointOnePercentLowRow;
+  private bool _hasFanRow;
+  private bool _hasFirstGpu;
+  private bool _hasFirstGpuSummary;
+  private bool _hasFirstGpuMemory;
+  private bool _hasFirstGpuUsage;
+  private bool _hasFirstGpuTemp;
+  private bool _hasFirstGpuClock;
+  private bool _hasFirstGpuVram;
+  private bool _hasFirstGpuPower;
+  private bool _hasFirstGpuFan;
+  private bool _hasSecondGpuSummary;
+  private bool _hasSecondGpuMemory;
+  private bool _hasSecondGpuUsage;
+  private bool _hasSecondGpuTemp;
+  private bool _hasSecondGpuClock;
+  private bool _hasSecondGpuVram;
+  private bool _hasSecondGpuFan;
   private string _osSpecLiveText = "--";
   private string _systemModelLiveText = "--";
   private string _baseBoardLiveText = "--";
@@ -93,65 +121,16 @@ public sealed class SettingsViewModel : ObservableObject
   private OverlayItemOption? _selectedOverlayItem;
   private OverlayElementRole? _selectedElementRole;
   private readonly OverlayViewModel _preview = new();
+  private IReadOnlySet<string>? _availableOverlayItems;
   private bool _loadingOverlayItems;
   private bool _suppressColorUpdates;
   private bool _refreshingMonitors;
   private int _applySuspensionCount;
   private bool _isApplyingStartupSetting;
-
-  /// <summary>
-  /// Entries for the update-interval dropdown: the five presets plus,
-  /// when the live value is not one of them (e.g. a hand-edited settings
-  /// file), an entry for that value so the active interval is always
-  /// visible and re-selectable.
-  /// </summary>
-  public IReadOnlyList<UpdateIntervalOption> UpdateIntervalOptions
-  {
-    get
-    {
-      if (IsPresetInterval(_updateIntervalMs))
-      {
-        return PresetIntervals;
-      }
-
-      var current = new UpdateIntervalOption(_updateIntervalMs, FormatIntervalLabel(_updateIntervalMs));
-      var options = new List<UpdateIntervalOption>(PresetIntervals.Length + 1);
-      var inserted = false;
-
-      foreach (var preset in PresetIntervals)
-      {
-        if (!inserted && current.Milliseconds < preset.Milliseconds)
-        {
-          options.Add(current);
-          inserted = true;
-        }
-
-        options.Add(preset);
-      }
-
-      if (!inserted)
-      {
-        options.Add(current);
-      }
-
-      return options;
-    }
-  }
-
-  private static readonly UpdateIntervalOption[] PresetIntervals =
-  {
-    new(500, "0.5 s"),
-    new(1000, "1 s"),
-    new(2000, "2 s"),
-    new(3000, "3 s"),
-    new(5000, "5 s")
-  };
-
-  private static bool IsPresetInterval(int milliseconds) =>
-      PresetIntervals.Any(preset => preset.Milliseconds == milliseconds);
-
-  private static string FormatIntervalLabel(int milliseconds) =>
-      $"{milliseconds / 1000.0:0.##} s";
+  private bool _pawnIoInstalled;
+  private Version? _pawnIoVersion;
+  private bool _pawnIoBusy;
+  private string? _pawnIoMessage;
 
   public SettingsViewModel(AppSettings settings, bool isElevated)
   {
@@ -266,6 +245,11 @@ public sealed class SettingsViewModel : ObservableObject
     get => _selectedOverlayItem;
     set
     {
+      if (value is { IsAvailable: false })
+      {
+        value = FirstAvailableOverlayItem() ?? value;
+      }
+
       var previous = _selectedOverlayItem;
       if (!SetProperty(ref _selectedOverlayItem, value))
       {
@@ -808,14 +792,12 @@ public sealed class SettingsViewModel : ObservableObject
     SyncPreview();
   }
 
-  public string AppName => "System Monitor";
-
   public string AppVersionText
   {
     get
     {
       var version = typeof(SettingsViewModel).Assembly.GetName().Version;
-      return "Version " + (version is null ? "1.0" : $"{version.Major}.{version.Minor}");
+      return "Version " + (version is null ? "1.1" : $"{version.Major}.{version.Minor}");
     }
   }
 
@@ -829,6 +811,62 @@ public sealed class SettingsViewModel : ObservableObject
       "System Monitor is a lightweight, always-on-top gaming overlay for Windows. " +
       "It surfaces FPS, CPU, GPU, memory, temperatures, clocks, VRAM and fan speeds " +
       "so you can keep an eye on performance without leaving your game.";
+
+  /// <summary>True when PawnIO is installed, as reported by the About page state.</summary>
+  public bool IsPawnIoInstalled => _pawnIoInstalled;
+
+  /// <summary>Installed PawnIO version, or null when not installed or unknown.</summary>
+  public Version? PawnIoVersion => _pawnIoVersion;
+
+  /// <summary>Human-readable PawnIO installation status shown on the About page.</summary>
+  public string PawnIoStatusText => _pawnIoInstalled
+      ? (_pawnIoVersion is null ? "PawnIO is installed." : $"PawnIO {_pawnIoVersion} is installed.")
+      : "PawnIO is not installed — CPU temperature and clock speed stay hidden without it.";
+
+  /// <summary>Label for the PawnIO install/uninstall button.</summary>
+  public string PawnIoActionLabel => _pawnIoInstalled ? "Uninstall PawnIO" : "Install PawnIO";
+
+  /// <summary>True while a PawnIO install or uninstall is in progress.</summary>
+  public bool IsPawnIoBusy => _pawnIoBusy;
+
+  /// <summary>False while a PawnIO install or uninstall is in progress.</summary>
+  public bool IsPawnIoActionEnabled => !_pawnIoBusy;
+
+  /// <summary>Last PawnIO action result message, if any.</summary>
+  public string? PawnIoMessage => _pawnIoMessage;
+
+  /// <summary>True when there is a PawnIO action message to show.</summary>
+  public bool HasPawnIoMessage => !string.IsNullOrWhiteSpace(_pawnIoMessage);
+
+  /// <summary>
+  /// Sets the installed PawnIO version (null when not installed) and notifies
+  /// the dependent About-page properties.
+  /// </summary>
+  public void SetPawnIoVersion(Version? version)
+  {
+    _pawnIoInstalled = version is not null;
+    _pawnIoVersion = version;
+    OnPropertyChanged(nameof(IsPawnIoInstalled));
+    OnPropertyChanged(nameof(PawnIoVersion));
+    OnPropertyChanged(nameof(PawnIoStatusText));
+    OnPropertyChanged(nameof(PawnIoActionLabel));
+  }
+
+  /// <summary>Sets whether a PawnIO install or uninstall is in progress.</summary>
+  public void SetPawnIoBusy(bool busy)
+  {
+    _pawnIoBusy = busy;
+    OnPropertyChanged(nameof(IsPawnIoBusy));
+    OnPropertyChanged(nameof(IsPawnIoActionEnabled));
+  }
+
+  /// <summary>Sets the PawnIO action result message (null clears it).</summary>
+  public void SetPawnIoMessage(string? message)
+  {
+    _pawnIoMessage = message;
+    OnPropertyChanged(nameof(PawnIoMessage));
+    OnPropertyChanged(nameof(HasPawnIoMessage));
+  }
 
   public void ResetSelectedItemStyle()
   {
@@ -969,8 +1007,6 @@ public sealed class SettingsViewModel : ObservableObject
 
   public bool IsElevated { get; }
 
-  public bool IsNotElevated => !IsElevated;
-
   public string ElevationText => IsElevated
       ? "Running as administrator — all sensors available."
       : "Not running as administrator — some CPU temperatures may be unavailable.";
@@ -1058,28 +1094,48 @@ public sealed class SettingsViewModel : ObservableObject
 
   /// <summary>
   /// How often CPU, GPU, RAM and FPS readings refresh, in milliseconds
-  /// (500–5000).
+  /// (200–2000).
   /// </summary>
   public int UpdateIntervalMs
   {
     get => _updateIntervalMs;
     set
     {
-      var wasPreset = IsPresetInterval(_updateIntervalMs);
-
-      if (SetProperty(ref _updateIntervalMs, Math.Clamp(value, 500, 5000)))
+      if (SetProperty(ref _updateIntervalMs, AppSettings.NormalizeUpdateInterval(value)))
       {
-        // Entering or leaving the preset set (or moving between
-        // non-preset values) changes the dropdown's entries.
-        if (!IsPresetInterval(_updateIntervalMs) || !wasPreset)
-        {
-          OnPropertyChanged(nameof(UpdateIntervalOptions));
-        }
-
+        OnPropertyChanged(nameof(UpdateIntervalSeconds));
+        OnPropertyChanged(nameof(UpdateIntervalSecondsText));
         RaiseSettingsChanged(SettingsChangeArea.General);
       }
     }
   }
+
+  /// <summary>
+  /// The update interval in seconds, bound to the General card slider.
+  /// Values snap to the nearest 0.1 s step and clamp to 0.2–2 s.
+  /// </summary>
+  public double UpdateIntervalSeconds
+  {
+    get => _updateIntervalMs / 1000.0;
+    set
+    {
+      var normalized = AppSettings.NormalizeUpdateInterval(
+          (int)Math.Round(value * 1000.0, MidpointRounding.AwayFromZero));
+
+      if (normalized == _updateIntervalMs)
+      {
+        // Snap the slider back to the tick even when the stored value
+        // did not change (e.g. floating-point dust from the drag).
+        OnPropertyChanged(nameof(UpdateIntervalSeconds));
+        return;
+      }
+
+      UpdateIntervalMs = normalized;
+    }
+  }
+
+  /// <summary>Formatted update interval shown beside the slider, e.g. "1.5 s".</summary>
+  public string UpdateIntervalSecondsText => $"{_updateIntervalMs / 1000.0:0.#} s";
 
   public Brush PreviewBackgroundBrush => GetBrush(OverlayColorTarget.Background);
 
@@ -1440,6 +1496,18 @@ public sealed class SettingsViewModel : ObservableObject
     private set => SetProperty(ref _cpuClockLiveText, value);
   }
 
+  public string FrameTimeLiveText
+  {
+    get => _frameTimeLiveText;
+    private set => SetProperty(ref _frameTimeLiveText, value);
+  }
+
+  public string PointOnePercentLowLiveText
+  {
+    get => _pointOnePercentLowLiveText;
+    private set => SetProperty(ref _pointOnePercentLowLiveText, value);
+  }
+
   public string GpuClockLiveText
   {
     get => _gpuClockLiveText;
@@ -1482,6 +1550,161 @@ public sealed class SettingsViewModel : ObservableObject
     private set => SetProperty(ref _hasSecondGpu, value);
   }
 
+  /// <summary>Explains why CPU temperature/clock rows are hidden, when applicable.</summary>
+  public string CpuSensorNotice
+  {
+    get => _cpuSensorNotice;
+    private set => SetProperty(ref _cpuSensorNotice, value);
+  }
+
+  public bool HasCpuSensorNotice
+  {
+    get => _hasCpuSensorNotice;
+    private set => SetProperty(ref _hasCpuSensorNotice, value);
+  }
+
+  public bool HasFpsRow
+  {
+    get => _hasFpsRow;
+    private set => SetProperty(ref _hasFpsRow, value);
+  }
+
+  public bool HasRamRow
+  {
+    get => _hasRamRow;
+    private set => SetProperty(ref _hasRamRow, value);
+  }
+
+  public bool HasTargetRow
+  {
+    get => _hasTargetRow;
+    private set => SetProperty(ref _hasTargetRow, value);
+  }
+
+  public bool HasCpuClockRow
+  {
+    get => _hasCpuClockRow;
+    private set => SetProperty(ref _hasCpuClockRow, value);
+  }
+
+  public bool HasFrameTimeRow
+  {
+    get => _hasFrameTimeRow;
+    private set => SetProperty(ref _hasFrameTimeRow, value);
+  }
+
+  public bool HasPointOnePercentLowRow
+  {
+    get => _hasPointOnePercentLowRow;
+    private set => SetProperty(ref _hasPointOnePercentLowRow, value);
+  }
+
+  public bool HasFanRow
+  {
+    get => _hasFanRow;
+    private set => SetProperty(ref _hasFanRow, value);
+  }
+
+  public bool HasFirstGpu
+  {
+    get => _hasFirstGpu;
+    private set => SetProperty(ref _hasFirstGpu, value);
+  }
+
+  /// <summary>True when the primary GPU's merged usage/temperature/clock row has any reading.</summary>
+  public bool HasFirstGpuSummary
+  {
+    get => _hasFirstGpuSummary;
+    private set => SetProperty(ref _hasFirstGpuSummary, value);
+  }
+
+  /// <summary>True when the primary GPU's merged VRAM/power row has any reading.</summary>
+  public bool HasFirstGpuMemory
+  {
+    get => _hasFirstGpuMemory;
+    private set => SetProperty(ref _hasFirstGpuMemory, value);
+  }
+
+  public bool HasFirstGpuUsage
+  {
+    get => _hasFirstGpuUsage;
+    private set => SetProperty(ref _hasFirstGpuUsage, value);
+  }
+
+  public bool HasFirstGpuTemp
+  {
+    get => _hasFirstGpuTemp;
+    private set => SetProperty(ref _hasFirstGpuTemp, value);
+  }
+
+  public bool HasFirstGpuClock
+  {
+    get => _hasFirstGpuClock;
+    private set => SetProperty(ref _hasFirstGpuClock, value);
+  }
+
+  public bool HasFirstGpuVram
+  {
+    get => _hasFirstGpuVram;
+    private set => SetProperty(ref _hasFirstGpuVram, value);
+  }
+
+  public bool HasFirstGpuPower
+  {
+    get => _hasFirstGpuPower;
+    private set => SetProperty(ref _hasFirstGpuPower, value);
+  }
+
+  public bool HasFirstGpuFan
+  {
+    get => _hasFirstGpuFan;
+    private set => SetProperty(ref _hasFirstGpuFan, value);
+  }
+
+  /// <summary>True when the second GPU's merged usage/temperature/clock row has any reading.</summary>
+  public bool HasSecondGpuSummary
+  {
+    get => _hasSecondGpuSummary;
+    private set => SetProperty(ref _hasSecondGpuSummary, value);
+  }
+
+  /// <summary>True when the second GPU's VRAM row has any reading.</summary>
+  public bool HasSecondGpuMemory
+  {
+    get => _hasSecondGpuMemory;
+    private set => SetProperty(ref _hasSecondGpuMemory, value);
+  }
+
+  public bool HasSecondGpuUsage
+  {
+    get => _hasSecondGpuUsage;
+    private set => SetProperty(ref _hasSecondGpuUsage, value);
+  }
+
+  public bool HasSecondGpuTemp
+  {
+    get => _hasSecondGpuTemp;
+    private set => SetProperty(ref _hasSecondGpuTemp, value);
+  }
+
+  public bool HasSecondGpuClock
+  {
+    get => _hasSecondGpuClock;
+    private set => SetProperty(ref _hasSecondGpuClock, value);
+  }
+
+  public bool HasSecondGpuVram
+  {
+    get => _hasSecondGpuVram;
+    private set => SetProperty(ref _hasSecondGpuVram, value);
+  }
+
+  public bool HasSecondGpuFan
+  {
+    get => _hasSecondGpuFan;
+    private set => SetProperty(ref _hasSecondGpuFan, value);
+  }
+
   /// <summary>Label for the primary GPU: "GPU 1" when a second GPU exists, else "GPU".</summary>
   public string FirstGpuLabel
   {
@@ -1511,6 +1734,12 @@ public sealed class SettingsViewModel : ObservableObject
   {
     get => _firstGpuVramLiveText;
     private set => SetProperty(ref _firstGpuVramLiveText, value);
+  }
+
+  public string FirstGpuPowerLiveText
+  {
+    get => _firstGpuPowerLiveText;
+    private set => SetProperty(ref _firstGpuPowerLiveText, value);
   }
 
   public string FirstGpuFanLiveText
@@ -2254,30 +2483,48 @@ public sealed class SettingsViewModel : ObservableObject
     HardwareStatus = snapshot.HardwareStatus;
     FpsStatus = snapshot.FpsStatus;
 
-    CpuLiveText = $"{snapshot.CpuUsagePercent:0}%  ·  {FormatTemperature(snapshot.CpuTempC)}";
+    CpuLiveText = JoinParts(
+        $"{snapshot.CpuUsagePercent:0}%",
+        FormatTemperature(snapshot.CpuTempC),
+        FormatClock(snapshot.CpuClockMhz));
+
+    CpuSensorNotice = HardwareDiagnosticsText.CpuSensorNotice(
+        snapshot.HardwareDiagnostics, snapshot.CpuClockMhz.HasValue);
+    HasCpuSensorNotice = !string.IsNullOrWhiteSpace(CpuSensorNotice);
 
     GpuLiveText = snapshot.GpuUsagePercent.HasValue || snapshot.GpuTempC.HasValue
         ? $"{FormatPercent(snapshot.GpuUsagePercent)}  ·  {FormatTemperature(snapshot.GpuTempC)}"
         : "--";
 
+    HasRamRow = snapshot.RamTotalGb > 0;
     RamLiveText = snapshot.RamTotalGb > 0
         ? $"{snapshot.RamUsedGb:0.0} / {snapshot.RamTotalGb:0} GB  ·  {snapshot.RamUsagePercent:0}%"
-        : "--";
+        : string.Empty;
 
+    HasFpsRow = snapshot.FpsCurrent.HasValue;
     FpsLiveText = snapshot.FpsCurrent.HasValue
         ? $"{snapshot.FpsCurrent.Value:0}  ·  AVG {FormatFps(snapshot.FpsAverage)}  ·  1% LOW {FormatFps(snapshot.FpsOnePercentLow)}"
-        : "no present data";
+        : string.Empty;
 
-    TargetLiveText = !string.IsNullOrWhiteSpace(snapshot.FpsProcessName)
-        ? snapshot.FpsProcessName
-        : "--";
+    HasTargetRow = !string.IsNullOrWhiteSpace(snapshot.FpsProcessName);
+    TargetLiveText = HasTargetRow ? snapshot.FpsProcessName! : string.Empty;
 
+    HasCpuClockRow = snapshot.CpuClockMhz.HasValue;
     CpuClockLiveText = FormatClock(snapshot.CpuClockMhz);
+    HasFrameTimeRow = snapshot.FpsFrameTimeMs.HasValue || snapshot.FpsPointOnePercentLow.HasValue;
+    FrameTimeLiveText = JoinParts(
+        FormatFrameTime(snapshot.FpsFrameTimeMs),
+        snapshot.FpsPointOnePercentLow.HasValue
+            ? $"0.1% LOW {FormatFpsValue(snapshot.FpsPointOnePercentLow)}"
+            : string.Empty);
+    HasPointOnePercentLowRow = snapshot.FpsPointOnePercentLow.HasValue;
+    PointOnePercentLowLiveText = FormatFpsValue(snapshot.FpsPointOnePercentLow);
     GpuClockLiveText = FormatClock(snapshot.GpuClockMhz);
     GpuVramLiveText = FormatVram(snapshot.GpuVramUsedMb, snapshot.GpuVramTotalMb);
     GpuVramTempLiveText = FormatTemperature(snapshot.GpuVramTempC);
     GpuFanLiveText = FormatRpm(snapshot.GpuFanRpm);
     RamSpeedLiveText = snapshot.RamSpeedMhz.HasValue ? $"{snapshot.RamSpeedMhz.Value} MHz" : "--";
+    HasFanRow = snapshot.FanRpm.HasValue;
     FanLiveText = FormatRpm(snapshot.FanRpm);
 
     var gpus = snapshot.Gpus ?? Array.Empty<GpuStats>();
@@ -2287,21 +2534,67 @@ public sealed class SettingsViewModel : ObservableObject
     var secondGpu = hasSecondGpu ? gpus[1] : null;
     UpdateGpuItemLabels(gpus);
 
-    // Live readings per physical GPU, so multiple GPUs are shown as GPU 1 / GPU 2.
-    FirstGpuLabel = hasSecondGpu ? "GPU 1" : "GPU";
-    FirstGpuUsageLiveText = FormatPercent(firstGpu?.UsagePercent ?? snapshot.GpuUsagePercent);
-    FirstGpuTempLiveText = FormatTemperature(firstGpu?.TempC ?? snapshot.GpuTempC);
-    FirstGpuClockLiveText = FormatClock(firstGpu?.ClockMhz ?? snapshot.GpuClockMhz);
-    FirstGpuVramLiveText = FormatVram(
-        firstGpu?.VramUsedMb ?? snapshot.GpuVramUsedMb,
-        firstGpu?.VramTotalMb ?? snapshot.GpuVramTotalMb);
-    FirstGpuFanLiveText = FormatRpm(firstGpu?.FanRpm ?? snapshot.GpuFanRpm);
+    if (snapshot.AvailableOverlayItems is not null)
+    {
+      _availableOverlayItems = snapshot.AvailableOverlayItems;
+    }
 
-    SecondGpuUsageLiveText = FormatPercent(secondGpu?.UsagePercent);
-    SecondGpuTempLiveText = FormatTemperature(secondGpu?.TempC);
-    SecondGpuClockLiveText = FormatClock(secondGpu?.ClockMhz);
-    SecondGpuVramLiveText = FormatVram(secondGpu?.VramUsedMb, secondGpu?.VramTotalMb);
-    SecondGpuFanLiveText = FormatRpm(secondGpu?.FanRpm);
+    RefreshAvailability();
+
+    // Live readings per physical GPU, so multiple GPUs are shown as GPU 1 / GPU 2.
+    HasFirstGpu = firstGpu is not null;
+    FirstGpuLabel = hasSecondGpu ? "GPU 1" : "GPU";
+
+    var firstUsage = firstGpu?.UsagePercent ?? snapshot.GpuUsagePercent;
+    var firstTemp = firstGpu?.TempC ?? snapshot.GpuTempC;
+    var firstClock = firstGpu?.ClockMhz ?? snapshot.GpuClockMhz;
+    var firstVramUsed = firstGpu?.VramUsedMb ?? snapshot.GpuVramUsedMb;
+    var firstVramTotal = firstGpu?.VramTotalMb ?? snapshot.GpuVramTotalMb;
+    var firstPower = firstGpu?.PowerW ?? snapshot.GpuPowerW;
+    var firstFan = firstGpu?.FanRpm ?? snapshot.GpuFanRpm;
+
+    HasFirstGpuUsage = firstUsage.HasValue;
+    FirstGpuUsageLiveText = JoinParts(
+        FormatPercent(firstUsage),
+        FormatTemperature(firstTemp),
+        FormatClock(firstClock));
+    HasFirstGpuTemp = firstTemp.HasValue;
+    FirstGpuTempLiveText = FormatTemperature(firstTemp);
+    HasFirstGpuClock = firstClock.HasValue;
+    FirstGpuClockLiveText = FormatClock(firstClock);
+    HasFirstGpuVram = firstVramUsed is >= 0 && firstVramTotal is > 0;
+    FirstGpuVramLiveText = JoinParts(
+        FormatVram(firstVramUsed, firstVramTotal),
+        FormatPower(firstPower));
+    HasFirstGpuPower = firstPower.HasValue;
+    FirstGpuPowerLiveText = FormatPower(firstPower);
+    HasFirstGpuFan = firstFan.HasValue;
+    FirstGpuFanLiveText = FormatRpm(firstFan);
+    HasFirstGpuSummary = HasFirstGpuUsage || HasFirstGpuTemp || HasFirstGpuClock;
+    HasFirstGpuMemory = HasFirstGpuVram || HasFirstGpuPower;
+
+    var secondUsage = secondGpu?.UsagePercent;
+    var secondTemp = secondGpu?.TempC;
+    var secondClock = secondGpu?.ClockMhz;
+    var secondVramUsed = secondGpu?.VramUsedMb;
+    var secondVramTotal = secondGpu?.VramTotalMb;
+    var secondFan = secondGpu?.FanRpm;
+
+    HasSecondGpuUsage = secondUsage.HasValue;
+    SecondGpuUsageLiveText = JoinParts(
+        FormatPercent(secondUsage),
+        FormatTemperature(secondTemp),
+        FormatClock(secondClock));
+    HasSecondGpuTemp = secondTemp.HasValue;
+    SecondGpuTempLiveText = FormatTemperature(secondTemp);
+    HasSecondGpuClock = secondClock.HasValue;
+    SecondGpuClockLiveText = FormatClock(secondClock);
+    HasSecondGpuVram = secondVramUsed is >= 0 && secondVramTotal is > 0;
+    SecondGpuVramLiveText = FormatVram(secondVramUsed, secondVramTotal);
+    HasSecondGpuFan = secondFan.HasValue;
+    SecondGpuFanLiveText = FormatRpm(secondFan);
+    HasSecondGpuSummary = HasSecondGpuUsage || HasSecondGpuTemp || HasSecondGpuClock;
+    HasSecondGpuMemory = HasSecondGpuVram;
 
     // PC specs are hardware identity, not a live reading: only assign when the
     // detected hardware actually changes (e.g. first successful sensor read),
@@ -2410,7 +2703,45 @@ public sealed class SettingsViewModel : ObservableObject
   }
 
   private static bool IsPrimaryGpuItem(string id) => id is
-      "gpu" or "gpu.temp" or "gpu.clock" or "gpu.vram" or "gpu.vramtemp" or "gpu.fan";
+      "gpu" or "gpu.temp" or "gpu.clock" or "gpu.vram" or "gpu.vramtemp" or "gpu.power" or "gpu.fan";
+
+  /// <summary>
+  /// Applies the latest hardware capability set to the checklist and preview.
+  /// Unavailable options stay in the collection (keeping saved order and
+  /// style) but are hidden by the view; the selection falls back to an
+  /// available option when the current one disappears.
+  /// </summary>
+  private void RefreshAvailability()
+  {
+    foreach (var option in OverlayItems)
+    {
+      if (option.IsColorTarget)
+      {
+        continue;
+      }
+
+      option.SetAvailable(OverlayItemSupport.IsSupported(option.Id, _availableOverlayItems));
+    }
+
+    _preview.SetAvailableItems(_availableOverlayItems);
+
+    if (SelectedOverlayItem is { IsAvailable: false })
+    {
+      var fallback = FirstAvailableOverlayItem();
+      if (fallback is not null)
+      {
+        SelectedOverlayItem = fallback;
+      }
+    }
+  }
+
+  private OverlayItemOption? FirstAvailableOverlayItem() =>
+      OverlayItems.FirstOrDefault(o => !o.IsColorTarget && o.IsAvailable && o.Enabled)
+      ?? OverlayItems.FirstOrDefault(o => !o.IsColorTarget && o.IsAvailable)
+      ?? OverlayItems.FirstOrDefault(o => o.IsAvailable);
+
+  private static string JoinParts(params string[] parts) =>
+      string.Join("  ·  ", parts.Where(part => !string.IsNullOrEmpty(part)));
 
   private static string FormatGpuBracket(GpuStats gpu)
   {
@@ -2421,16 +2752,16 @@ public sealed class SettingsViewModel : ObservableObject
   }
 
   private static string FormatClock(double? mhz) =>
-      mhz.HasValue ? $"{mhz.Value / 1000.0:0.00} GHz" : "--";
+      mhz.HasValue ? $"{mhz.Value / 1000.0:0.00} GHz" : string.Empty;
 
   private static string FormatRpm(double? rpm) =>
-      rpm.HasValue ? $"{rpm.Value:0} RPM" : "--";
+      rpm.HasValue ? $"{rpm.Value:0} RPM" : string.Empty;
 
   private static string FormatVram(double? usedMb, double? totalMb)
   {
-    if (usedMb is not > 0 || totalMb is not > 0)
+    if (usedMb is not >= 0 || totalMb is not > 0)
     {
-      return "--";
+      return string.Empty;
     }
 
     var usedGb = usedMb.Value / 1024.0;
@@ -2440,11 +2771,20 @@ public sealed class SettingsViewModel : ObservableObject
   }
 
   private static string FormatPercent(double? value) =>
-      value.HasValue ? $"{value.Value:0}%" : "--";
+      value.HasValue ? $"{value.Value:0}%" : string.Empty;
 
   private static string FormatTemperature(double? value) =>
-      value.HasValue ? $"{value.Value:0}°C" : "--";
+      value.HasValue ? $"{value.Value:0}°C" : string.Empty;
 
   private static string FormatFps(double? value) =>
       value.HasValue && value.Value > 0 ? $"{value.Value:0}" : "--";
+
+  private static string FormatFpsValue(double? value) =>
+      value.HasValue ? $"{value.Value:0}" : string.Empty;
+
+  private static string FormatFrameTime(double? ms) =>
+      ms.HasValue ? $"{ms.Value:0.0} ms" : string.Empty;
+
+  private static string FormatPower(double? watts) =>
+      watts.HasValue ? $"{watts.Value:0} W" : string.Empty;
 }

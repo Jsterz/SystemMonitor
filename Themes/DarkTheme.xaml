@@ -233,6 +233,7 @@
                  FontStyle="{Binding Heading.FontStyle}"
                  TextDecorations="{Binding Heading.TextDecorations}"
                  LineHeight="{Binding Heading.FontSize}"
+                 MinHeight="{Binding Heading.FontSize}"
                  Foreground="{Binding Heading.Foreground}"
                  VerticalAlignment="Bottom"
                  Tag="el:Heading" />
@@ -306,6 +307,7 @@
                      TextDecorations="{Binding Value.TextDecorations}"
                      Foreground="{Binding Value.Foreground}"
                      HorizontalAlignment="Right"
+                     MinHeight="{Binding Value.FontSize}"
                      Tag="el:Value" />
         </StackPanel>
         <StackPanel Margin="18,0,0,0"
@@ -327,6 +329,7 @@
                      TextDecorations="{Binding Value.TextDecorations}"
                      Foreground="{Binding Value.Foreground}"
                      HorizontalAlignment="Right"
+                     MinHeight="{Binding Value.FontSize}"
                      Tag="el:Value" />
         </StackPanel>
       </StackPanel>
@@ -401,6 +404,7 @@
                  VerticalAlignment="Center"
                  TextAlignment="Right"
                  MinWidth="56"
+                 MinHeight="{Binding Value.FontSize}"
                  Tag="el:Value" />
     </Grid>
   </DataTemplate>
@@ -434,6 +438,7 @@
                  HorizontalAlignment="Right"
                  VerticalAlignment="Center"
                  Margin="12,0,0,0"
+                 MinHeight="{Binding Value.FontSize}"
                  Tag="el:Value" />
     </Grid>
   </DataTemplate>
@@ -467,6 +472,7 @@
                  Foreground="{Binding Value.Foreground}"
                  HorizontalAlignment="Right"
                  VerticalAlignment="Center"
+                 MinHeight="{Binding Value.FontSize}"
                  Tag="el:Value" />
     </Grid>
   </DataTemplate>

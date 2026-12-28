@@ -123,6 +123,8 @@ public partial class App : Application
       _main.RestartElevatedRequested += RestartElevated;
       _main.MinimizedToTray += () => _tray?.ShowMinimizeBalloon();
       _main.ExitRequested += ExitApplication;
+      _main.HardwarePauseRequested += () => _monitor?.RefreshHardware(TimeSpan.FromMinutes(2));
+      _main.HardwareRefreshRequested += () => _monitor?.RefreshHardware();
 
       _tray = new TrayIconService(Dispatcher);
       _tray.ShowSettingsRequested += ShowSettings;

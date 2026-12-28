@@ -34,6 +34,10 @@ public static class HotkeyDefaults
 
 public sealed class AppSettings
 {
+  public const int MinUpdateIntervalMs = 200;
+  public const int MaxUpdateIntervalMs = 2000;
+  public const int UpdateIntervalStepMs = 100;
+
   /// <summary>Display that hosts the overlay window.</summary>
   public string MonitorDeviceName { get; set; } = string.Empty;
 
@@ -93,7 +97,7 @@ public sealed class AppSettings
 
   /// <summary>
   /// Polling interval for the CPU/GPU/RAM/FPS sample updates, in
-  /// milliseconds. Clamped to 500–5000 on normalize.
+  /// milliseconds. Clamped to 200-2000 on normalize and snapped to 100 ms (0.1 s) steps.
   /// </summary>
   public int UpdateIntervalMs { get; set; } = 1000;
 
@@ -201,7 +205,7 @@ public sealed class AppSettings
     OverlayBorderThickness = Math.Clamp(OverlayBorderThickness, 1, 8);
     HideOverlayFadeAwayMs = Math.Max(0, HideOverlayFadeAwayMs);
     HideOverlayReappearDelayMs = Math.Max(0, HideOverlayReappearDelayMs);
-    UpdateIntervalMs = Math.Clamp(UpdateIntervalMs, 500, 5000);
+    UpdateIntervalMs = NormalizeUpdateInterval(UpdateIntervalMs);
 
     Colors ??= new OverlayColors();
     Colors.Normalize();
@@ -241,6 +245,18 @@ public sealed class AppSettings
     var position = ResolveDuplicate(2, adopted, PositionHotkeyModifiers, PositionHotkeyVirtualKey);
     PositionHotkeyModifiers = position.Modifiers;
     PositionHotkeyVirtualKey = position.VirtualKey;
+  }
+
+  /// <summary>
+  /// Snaps a polling interval to the nearest 100 ms (0.1 s) step, rounding
+  /// midpoints away from zero, then clamps it to 200-2000 ms.
+  /// </summary>
+  public static int NormalizeUpdateInterval(int milliseconds)
+  {
+    return Math.Clamp(
+        (int)Math.Round(milliseconds / (double)UpdateIntervalStepMs, MidpointRounding.AwayFromZero) * UpdateIntervalStepMs,
+        MinUpdateIntervalMs,
+        MaxUpdateIntervalMs);
   }
 
   /// <summary>

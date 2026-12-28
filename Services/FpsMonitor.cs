@@ -164,6 +164,8 @@ public sealed class FpsMonitor : IDisposable
     var current = ComputeFps(samples, nowTick, CurrentSeconds);
     var average = ComputeFps(samples, nowTick, AverageSeconds);
     var onePercentLow = ComputeOnePercentLow(samples, nowTick, HistorySeconds);
+    var frameTimeMs = ComputeFrameTimeMs(samples, nowTick, CurrentSeconds);
+    var pointOnePercentLow = ComputePointOnePercentLow(samples, nowTick, HistorySeconds);
 
     if (processName is null)
     {
@@ -182,7 +184,9 @@ public sealed class FpsMonitor : IDisposable
         current,
         average,
         onePercentLow,
-        processName);
+        processName,
+        frameTimeMs,
+        pointOnePercentLow);
   }
 
   private int FindTargetProcess(List<KeyValuePair<int, ProcessPresents>> recent, long nowTick)
@@ -459,6 +463,66 @@ public sealed class FpsMonitor : IDisposable
     frameTimes.Sort(static (a, b) => b.CompareTo(a));
 
     var worstCount = Math.Max(1, (int)Math.Ceiling(frameTimes.Count * 0.01));
+    var worstAverage = 0.0;
+
+    for (var i = 0; i < worstCount; i++)
+    {
+      worstAverage += frameTimes[i];
+    }
+
+    worstAverage /= worstCount;
+
+    if (worstAverage <= 0)
+    {
+      return null;
+    }
+
+    return 1000.0 / worstAverage;
+  }
+
+  internal static double? ComputeFrameTimeMs(IReadOnlyList<PresentSample> samples, long nowTick, double seconds)
+  {
+    var cutoff = nowTick - (long)(seconds * 1000);
+    var recent = samples.Where(sample => sample.ArrivalTick >= cutoff).ToList();
+
+    if (recent.Count < 2)
+    {
+      return null;
+    }
+
+    var elapsed = recent[^1].TimeMs - recent[0].TimeMs;
+
+    if (elapsed <= 0)
+    {
+      return null;
+    }
+
+    return elapsed / (recent.Count - 1);
+  }
+
+  internal static double? ComputePointOnePercentLow(IReadOnlyList<PresentSample> samples, long nowTick, double seconds)
+  {
+    var cutoff = nowTick - (long)(seconds * 1000);
+    var recent = samples.Where(sample => sample.ArrivalTick >= cutoff).ToList();
+
+    var frameTimes = new List<double>(Math.Max(0, recent.Count - 1));
+    for (var i = 1; i < recent.Count; i++)
+    {
+      var frameTime = recent[i].TimeMs - recent[i - 1].TimeMs;
+      if (frameTime > 0)
+      {
+        frameTimes.Add(frameTime);
+      }
+    }
+
+    if (frameTimes.Count < 1000)
+    {
+      return null;
+    }
+
+    frameTimes.Sort(static (a, b) => b.CompareTo(a));
+
+    var worstCount = Math.Max(1, (int)Math.Ceiling(frameTimes.Count * 0.001));
     var worstAverage = 0.0;
 
     for (var i = 0; i < worstCount; i++)

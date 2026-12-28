@@ -2,8 +2,6 @@ namespace SystemMonitor.Models;
 
 public sealed class SystemSnapshot
 {
-  public DateTime Timestamp { get; init; } = DateTime.Now;
-
   public double CpuUsagePercent { get; init; }
 
   public double? CpuTempC { get; init; }
@@ -26,6 +24,8 @@ public sealed class SystemSnapshot
 
   public double? GpuFanRpm { get; init; }
 
+  public double? GpuPowerW { get; init; }
+
   public string? GpuName { get; init; }
 
   /// <summary>True when <see cref="GpuName"/> is integrated graphics (iGPU), not a discrete card.</summary>
@@ -36,6 +36,12 @@ public sealed class SystemSnapshot
 
   /// <summary>All detected GPUs, for multi-GPU overlay items.</summary>
   public IReadOnlyList<GpuStats> Gpus { get; init; } = Array.Empty<GpuStats>();
+
+  /// <summary>
+  /// Optional overlay item ids the current hardware can supply. Null means
+  /// unknown, which callers treat as all items supported.
+  /// </summary>
+  public IReadOnlySet<string>? AvailableOverlayItems { get; init; }
 
   public double RamUsedGb { get; init; }
 
@@ -58,7 +64,13 @@ public sealed class SystemSnapshot
 
   public double? FpsOnePercentLow { get; init; }
 
+  public double? FpsFrameTimeMs { get; init; }
+
+  public double? FpsPointOnePercentLow { get; init; }
+
   public string? FpsProcessName { get; init; }
+
+  public HardwareDiagnostics? HardwareDiagnostics { get; init; }
 
   public string HardwareStatus { get; init; } = string.Empty;
 
@@ -66,10 +78,4 @@ public sealed class SystemSnapshot
 
   public double RamUsagePercent =>
       RamTotalGb > 0 ? Math.Clamp(RamUsedGb / RamTotalGb * 100.0, 0.0, 100.0) : 0.0;
-
-  public static SystemSnapshot Empty { get; } = new()
-  {
-    HardwareStatus = "Starting…",
-    FpsStatus = "Starting…"
-  };
 }

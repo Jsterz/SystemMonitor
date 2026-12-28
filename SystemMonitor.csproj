@@ -17,7 +17,7 @@
     <AssemblyName>SystemMonitor</AssemblyName>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <RootNamespace>SystemMonitor</RootNamespace>
-    <Version>1.0</Version>
+    <Version>1.1</Version>
     <Authors>SystemMonitor</Authors>
     <Product>System Monitor</Product>
     <Description>Gaming performance overlay for Windows.</Description>

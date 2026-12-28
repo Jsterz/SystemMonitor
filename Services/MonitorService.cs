@@ -4,9 +4,6 @@ namespace SystemMonitor.Services;
 
 public sealed class MonitorService : IDisposable
 {
-  private const int MinimumUpdateIntervalMs = 500;
-  private const int MaximumUpdateIntervalMs = 5000;
-
   private readonly CpuUsageReader _cpu = new();
   private readonly HardwareMonitorService _hardware = new();
   private readonly FpsMonitor _fps = new();
@@ -24,20 +21,27 @@ public sealed class MonitorService : IDisposable
 
   public event EventHandler<SystemSnapshot>? SnapshotUpdated;
 
-  public string FpsStatus => _fps.Status;
-
   public bool IsElevated { get; } = ElevationHelper.IsElevated();
 
   public void SetDataMonitor(string? deviceName) => _fps.SetTargetMonitor(deviceName);
 
   /// <summary>
-  /// Sets the polling interval, clamped to 500–5000 ms. An unchanged
+  /// Closes the hardware monitor and clears cached diagnostics so the next
+  /// tick re-opens and re-enumerates sensors. When <paramref name="holdClosedFor"/>
+  /// is positive, reopening is deferred for that long while the last known
+  /// capabilities are kept so rows stay visible.
+  /// </summary>
+  public void RefreshHardware(TimeSpan? holdClosedFor = null) => _hardware.Reset(holdClosedFor);
+
+  /// <summary>
+  /// Sets the polling interval, clamped to 200–2000 ms. An unchanged
   /// value leaves the timer alone; when running, a changed value applies
   /// as the new period on the next tick (no immediate tick is fired).
   /// </summary>
   public void SetUpdateInterval(int milliseconds)
   {
-    var clamped = Math.Clamp(milliseconds, MinimumUpdateIntervalMs, MaximumUpdateIntervalMs);
+    var clamped = Math.Clamp(
+        milliseconds, AppSettings.MinUpdateIntervalMs, AppSettings.MaxUpdateIntervalMs);
 
     if (clamped == _updateIntervalMs)
     {
@@ -97,7 +101,6 @@ public sealed class MonitorService : IDisposable
 
       var snapshot = new SystemSnapshot
       {
-        Timestamp = DateTime.Now,
         CpuUsagePercent = cpuUsage,
         CpuTempC = hardware.CpuTempC,
         CpuClockMhz = hardware.CpuClockMhz,
@@ -109,10 +112,12 @@ public sealed class MonitorService : IDisposable
         GpuVramTotalMb = hardware.GpuVramTotalMb,
         GpuVramTempC = hardware.GpuVramTempC,
         GpuFanRpm = hardware.GpuFanRpm,
+        GpuPowerW = hardware.GpuPowerW,
         GpuName = hardware.GpuName,
         GpuIsIntegrated = hardware.GpuIsIntegrated,
         FanRpm = hardware.FanRpm,
         Gpus = hardware.Gpus ?? Array.Empty<GpuStats>(),
+        AvailableOverlayItems = hardware.AvailableItems,
         RamUsedGb = memory.UsedGb,
         RamTotalGb = memory.TotalGb,
         RamSpeedMhz = memory.SpeedMhz,
@@ -123,8 +128,11 @@ public sealed class MonitorService : IDisposable
         FpsCurrent = fps.Current,
         FpsAverage = fps.Average,
         FpsOnePercentLow = fps.OnePercentLow,
+        FpsFrameTimeMs = fps.FrameTimeMs,
+        FpsPointOnePercentLow = fps.PointOnePercentLow,
         FpsProcessName = fps.ProcessName,
         HardwareStatus = hardware.Status,
+        HardwareDiagnostics = hardware.Diagnostics,
         FpsStatus = _fps.Status
       };
 

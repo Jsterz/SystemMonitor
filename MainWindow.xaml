@@ -93,7 +93,8 @@
     </Grid.RowDefinitions>
 
     <!-- ======================= App header ======================= -->
-    <Border Grid.Row="0"
+    <Border x:Name="AppHeader"
+            Grid.Row="0"
             Background="{DynamicResource SidebarBrush}"
             BorderBrush="{DynamicResource BorderBrush}"
             BorderThickness="0,0,0,1"
@@ -132,10 +133,10 @@
     <!-- ======================= Content host: live monitoring ======================= -->
     <Grid x:Name="ContentHost" Grid.Row="1">
       <ScrollViewer Style="{StaticResource OverlayScrollViewer}">
-        <StackPanel Margin="18,14,18,18">
+        <StackPanel x:Name="StatusContent" Margin="18,14,18,18">
           <controls:EqualHeightWrapPanel HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,0,-20,0">
 
-            <Border Style="{StaticResource SettingsCard}">
+            <Border x:Name="StatusCard" Style="{StaticResource SettingsCard}">
               <StackPanel>
                 <TextBlock Text="LIVE MONITORING" Style="{StaticResource SectionLabel}" Margin="0,0,0,8" />
                 <StackPanel x:Name="StatusMetricsPanel">
@@ -153,27 +154,39 @@
                       <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="FPS" Style="{StaticResource FieldLabel}" Margin="0,0,0,7" />
-                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding FpsLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7" />
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="FPS" Style="{StaticResource FieldLabel}" Margin="0,0,0,7"
+                               Visibility="{Binding HasFpsRow, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding FpsLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7"
+                               Visibility="{Binding HasFpsRow, Converter={StaticResource BoolToVis}}" />
 
-                    <TextBlock Grid.Row="1" Grid.Column="0" Text="CPU" Style="{StaticResource FieldLabel}" Margin="0,0,0,7" />
-                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding CpuLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7" />
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="FRAME TIME" Style="{StaticResource FieldLabel}" Margin="0,0,0,7"
+                               Visibility="{Binding HasFrameTimeRow, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding FrameTimeLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7"
+                               Visibility="{Binding HasFrameTimeRow, Converter={StaticResource BoolToVis}}" />
 
-                    <TextBlock Grid.Row="2" Grid.Column="0" Text="CPU CLOCK" Style="{StaticResource FieldLabel}" Margin="0,0,0,7" />
-                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding CpuClockLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7" />
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="CPU" Style="{StaticResource FieldLabel}" Margin="0,0,0,7" />
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding CpuLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7" />
 
-                    <TextBlock Grid.Row="3" Grid.Column="0" Text="RAM" Style="{StaticResource FieldLabel}" Margin="0,0,0,7" />
-                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding RamLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7" />
+                    <TextBlock Grid.Row="3" Grid.Column="0" Text="RAM" Style="{StaticResource FieldLabel}" Margin="0,0,0,7"
+                               Visibility="{Binding HasRamRow, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding RamLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7"
+                               Visibility="{Binding HasRamRow, Converter={StaticResource BoolToVis}}" />
 
-                    <TextBlock Grid.Row="4" Grid.Column="0" Text="FAN" Style="{StaticResource FieldLabel}" Margin="0,0,0,7" />
-                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding FanLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7" />
+                    <TextBlock Grid.Row="4" Grid.Column="0" Text="FAN" Style="{StaticResource FieldLabel}" Margin="0,0,0,7"
+                               Visibility="{Binding HasFanRow, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding FanLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7"
+                               Visibility="{Binding HasFanRow, Converter={StaticResource BoolToVis}}" />
 
-                    <TextBlock Grid.Row="5" Grid.Column="0" Text="TARGET" Style="{StaticResource FieldLabel}" Margin="0" />
-                    <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding TargetLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0" />
+                    <TextBlock Grid.Row="5" Grid.Column="0" Text="TARGET" Style="{StaticResource FieldLabel}" Margin="0"
+                               Visibility="{Binding HasTargetRow, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding TargetLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0"
+                               Visibility="{Binding HasTargetRow, Converter={StaticResource BoolToVis}}" />
                   </Grid>
 
-                  <!-- Primary GPU readings -->
-                  <Grid Margin="0,12,0,0">
+                  <!-- Primary GPU readings: usage, temperature and clock share a row;
+                       VRAM and power share the next row; fan is its own row. -->
+                  <Grid Margin="0,12,0,0"
+                        Visibility="{Binding HasFirstGpu, Converter={StaticResource BoolToVis}}">
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="92" />
                       <ColumnDefinition Width="*" />
@@ -183,26 +196,24 @@
                       <RowDefinition Height="Auto" />
                       <RowDefinition Height="Auto" />
                       <RowDefinition Height="Auto" />
-                      <RowDefinition Height="Auto" />
-                      <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <TextBlock Grid.Row="0" Grid.ColumnSpan="2" Text="{Binding FirstGpuLabel}" Style="{StaticResource SectionLabel}" Margin="0,0,0,6" />
 
-                    <TextBlock Grid.Row="1" Grid.Column="0" Text="USAGE" Style="{StaticResource FieldLabel}" Margin="0,0,0,7" />
-                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding FirstGpuUsageLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7" />
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="USAGE" Style="{StaticResource FieldLabel}" Margin="0,0,0,7"
+                               Visibility="{Binding HasFirstGpuSummary, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding FirstGpuUsageLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7"
+                               Visibility="{Binding HasFirstGpuSummary, Converter={StaticResource BoolToVis}}" />
 
-                    <TextBlock Grid.Row="2" Grid.Column="0" Text="TEMP" Style="{StaticResource FieldLabel}" Margin="0,0,0,7" />
-                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding FirstGpuTempLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7" />
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="VRAM" Style="{StaticResource FieldLabel}" Margin="0,0,0,7"
+                               Visibility="{Binding HasFirstGpuMemory, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding FirstGpuVramLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7"
+                               Visibility="{Binding HasFirstGpuMemory, Converter={StaticResource BoolToVis}}" />
 
-                    <TextBlock Grid.Row="3" Grid.Column="0" Text="CLOCK" Style="{StaticResource FieldLabel}" Margin="0,0,0,7" />
-                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding FirstGpuClockLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7" />
-
-                    <TextBlock Grid.Row="4" Grid.Column="0" Text="VRAM" Style="{StaticResource FieldLabel}" Margin="0,0,0,7" />
-                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding FirstGpuVramLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7" />
-
-                    <TextBlock Grid.Row="5" Grid.Column="0" Text="FAN" Style="{StaticResource FieldLabel}" Margin="0" />
-                    <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding FirstGpuFanLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0" />
+                    <TextBlock Grid.Row="3" Grid.Column="0" Text="FAN" Style="{StaticResource FieldLabel}" Margin="0"
+                               Visibility="{Binding HasFirstGpuFan, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding FirstGpuFanLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0"
+                               Visibility="{Binding HasFirstGpuFan, Converter={StaticResource BoolToVis}}" />
                   </Grid>
 
                   <!-- Second GPU readings, shown when more than one GPU is present -->
@@ -217,28 +228,32 @@
                       <RowDefinition Height="Auto" />
                       <RowDefinition Height="Auto" />
                       <RowDefinition Height="Auto" />
-                      <RowDefinition Height="Auto" />
-                      <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <TextBlock Grid.Row="0" Grid.ColumnSpan="2" Text="GPU 2" Style="{StaticResource SectionLabel}" Margin="0,0,0,6" />
 
-                    <TextBlock Grid.Row="1" Grid.Column="0" Text="USAGE" Style="{StaticResource FieldLabel}" Margin="0,0,0,7" />
-                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SecondGpuUsageLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7" />
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="USAGE" Style="{StaticResource FieldLabel}" Margin="0,0,0,7"
+                               Visibility="{Binding HasSecondGpuSummary, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SecondGpuUsageLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7"
+                               Visibility="{Binding HasSecondGpuSummary, Converter={StaticResource BoolToVis}}" />
 
-                    <TextBlock Grid.Row="2" Grid.Column="0" Text="TEMP" Style="{StaticResource FieldLabel}" Margin="0,0,0,7" />
-                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SecondGpuTempLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7" />
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="VRAM" Style="{StaticResource FieldLabel}" Margin="0,0,0,7"
+                               Visibility="{Binding HasSecondGpuMemory, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SecondGpuVramLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7"
+                               Visibility="{Binding HasSecondGpuMemory, Converter={StaticResource BoolToVis}}" />
 
-                    <TextBlock Grid.Row="3" Grid.Column="0" Text="CLOCK" Style="{StaticResource FieldLabel}" Margin="0,0,0,7" />
-                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding SecondGpuClockLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7" />
-
-                    <TextBlock Grid.Row="4" Grid.Column="0" Text="VRAM" Style="{StaticResource FieldLabel}" Margin="0,0,0,7" />
-                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding SecondGpuVramLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,0,0,7" />
-
-                    <TextBlock Grid.Row="5" Grid.Column="0" Text="FAN" Style="{StaticResource FieldLabel}" Margin="0" />
-                    <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding SecondGpuFanLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0" />
+                    <TextBlock Grid.Row="3" Grid.Column="0" Text="FAN" Style="{StaticResource FieldLabel}" Margin="0"
+                               Visibility="{Binding HasSecondGpuFan, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding SecondGpuFanLiveText}" Style="{StaticResource ValueText}" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0"
+                               Visibility="{Binding HasSecondGpuFan, Converter={StaticResource BoolToVis}}" />
                   </Grid>
                 </StackPanel>
+                <TextBlock Text="{Binding CpuSensorNotice}"
+                           Style="{StaticResource MutedText}"
+                           FontSize="10"
+                           TextWrapping="Wrap"
+                           Margin="0,10,0,0"
+                           Visibility="{Binding HasCpuSensorNotice, Converter={StaticResource BoolToVis}}" />
               </StackPanel>
             </Border>
 
@@ -481,16 +496,24 @@
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="150" />
                       <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="Update interval"
                                Style="{StaticResource FieldLabel}" Margin="0" VerticalAlignment="Center" />
-                    <ComboBox Grid.Column="1"
-                              ItemsSource="{Binding UpdateIntervalOptions}"
-                              SelectedValuePath="Milliseconds"
-                              SelectedValue="{Binding UpdateIntervalMs, Mode=TwoWay}"
-                              DisplayMemberPath="Label"
-                              VerticalAlignment="Center"
-                              ToolTip="How often CPU, GPU, RAM and FPS readings refresh. Lower is more responsive but uses slightly more CPU." />
+                    <Slider Grid.Column="1" Focusable="False" IsTabStop="False"
+                            Minimum="0.2"
+                            Maximum="2"
+                            TickFrequency="0.1"
+                            IsSnapToTickEnabled="True"
+                            Value="{Binding UpdateIntervalSeconds, Mode=TwoWay}"
+                            VerticalAlignment="Center"
+                            Margin="0,0,10,0"
+                            ToolTip="How often CPU, GPU, RAM and FPS readings refresh, from 0.2 to 2 seconds in 0.1 second steps." />
+                    <TextBlock Grid.Column="2"
+                               Text="{Binding UpdateIntervalSecondsText}"
+                               Style="{StaticResource ValueText}"
+                               VerticalAlignment="Center"
+                               MinWidth="40" />
                   </Grid>
 
                   <CheckBox Content="Hide overlay when mouse hover over"
@@ -815,6 +838,11 @@
                       <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                         <Setter Property="Padding" Value="6,4" />
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding IsAvailable}" Value="False">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                          </DataTrigger>
+                        </Style.Triggers>
                       </Style>
                     </ListBox.ItemContainerStyle>
                   </ListBox>
@@ -1291,6 +1319,43 @@
                 <TextBlock Text="{Binding DeveloperLocation}"
                            Foreground="{DynamicResource MutedBrush}"
                            FontSize="11.5" />
+              </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel>
+                <TextBlock Text="DRIVERS &amp; SOFTWARE" Style="{StaticResource SectionLabel}" Margin="0,0,0,8" />
+                <TextBlock Text="Install the optional drivers a reading needs. System Monitor asks for confirmation before installing or removing anything."
+                           Style="{StaticResource MutedText}"
+                           FontSize="11.5"
+                           TextWrapping="Wrap" />
+                <Grid Margin="0,12,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel Grid.Column="0">
+                    <TextBlock Text="{Binding PawnIoStatusText}"
+                               Foreground="{DynamicResource TextBrush}"
+                               FontSize="12.5"
+                               TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding PawnIoMessage}"
+                               Foreground="{DynamicResource MutedBrush}"
+                               FontSize="11"
+                               TextWrapping="Wrap"
+                               Margin="0,6,0,0"
+                               Visibility="{Binding HasPawnIoMessage, Converter={StaticResource BoolToVis}}" />
+                  </StackPanel>
+                  <Button x:Name="PawnIoActionButton"
+                          Grid.Column="1"
+                          Content="{Binding PawnIoActionLabel}"
+                          IsEnabled="{Binding IsPawnIoActionEnabled}"
+                          Style="{StaticResource BaseButton}"
+                          Click="PawnIoAction_Click"
+                          VerticalAlignment="Center"
+                          Margin="12,0,0,0"
+                          ToolTip="Install or uninstall the PawnIO kernel driver with winget. CPU temperature and clock speed need it." />
+                </Grid>
               </StackPanel>
             </Border>
           </controls:EqualHeightWrapPanel>

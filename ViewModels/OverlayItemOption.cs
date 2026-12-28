@@ -48,6 +48,27 @@ public sealed class OverlayItemOption : ObservableObject
 
   public OverlayColorTarget? ColorTarget => _colorTarget;
 
+  /// <summary>
+  /// Runtime availability against the current hardware capabilities. Not a
+  /// saved setting: unavailable items keep their enabled/style state and order.
+  /// </summary>
+  public bool IsAvailable { get; private set; } = true;
+
+  /// <summary>
+  /// Updates runtime availability without raising <see cref="Changed"/>.
+  /// Colour-target options always stay available.
+  /// </summary>
+  public void SetAvailable(bool available)
+  {
+    if (_isColorTarget || IsAvailable == available)
+    {
+      return;
+    }
+
+    IsAvailable = available;
+    OnPropertyChanged(nameof(IsAvailable));
+  }
+
   public static OverlayItemOption CreateColorTarget(OverlayColorTarget target)
   {
     var option = new OverlayItemOption(new OverlayItemDefinition(

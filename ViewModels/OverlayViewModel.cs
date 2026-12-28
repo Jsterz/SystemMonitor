@@ -15,7 +15,11 @@ public sealed class OverlayViewModel : ObservableObject
 
   private readonly List<double> _fpsHistory = new(FpsHistoryCapacity);
   private readonly ObservableCollection<OverlayItemViewModel> _items = new();
-  private readonly Dictionary<string, OverlayItemViewModel> _itemsById = new(StringComparer.Ordinal);
+  private IReadOnlySet<string>? _availableItems;
+  // Last applied item settings/order, kept so the item list can be rebuilt
+  // when hardware capabilities change without losing per-item styles.
+  private IReadOnlyDictionary<string, OverlayItemSettings> _lastSettings = OverlayItemCatalog.Normalize(null);
+  private IReadOnlyList<string>? _lastOrder;
   // Start from an empty snapshot so the first paint uses placeholders ("-")
   // instead of sample values or a partially populated live snapshot.
   private SystemSnapshot _lastSnapshot = new();
@@ -84,27 +88,48 @@ public sealed class OverlayViewModel : ObservableObject
   /// <summary>
   /// Rebuilds the enabled item list and applies each item's per-item font
   /// style. Used by both the overlay window and the Customize preview.
+  /// Items unsupported by the current hardware capabilities are omitted.
   /// </summary>
   public void ApplyItems(IReadOnlyDictionary<string, OverlayItemSettings>? settings, IReadOnlyList<string>? order = null)
   {
-    var normalized = OverlayItemCatalog.Normalize(settings);
-    _items.Clear();
-    _itemsById.Clear();
+    _lastSettings = OverlayItemCatalog.Normalize(settings);
+    _lastOrder = order;
+    RebuildItems();
+  }
 
-    foreach (var definition in OverlayItemCatalog.GetOrderedDefinitions(order))
+  private void RebuildItems()
+  {
+    _items.Clear();
+
+    foreach (var definition in OverlayItemCatalog.GetOrderedDefinitions(_lastOrder))
     {
-      if (!normalized[definition.Id].Enabled)
+      if (!_lastSettings[definition.Id].Enabled ||
+          !OverlayItemSupport.IsSupported(definition.Id, _availableItems))
       {
         continue;
       }
 
-      var item = new OverlayItemViewModel(definition, normalized[definition.Id]);
+      var item = new OverlayItemViewModel(definition, _lastSettings[definition.Id]);
       _items.Add(item);
-      _itemsById[definition.Id] = item;
     }
 
     UpdateItemPalettes();
     UpdateItemValues(_lastSnapshot);
+  }
+
+  private bool CapabilitiesChanged(IReadOnlySet<string>? next)
+  {
+    if (ReferenceEquals(_availableItems, next))
+    {
+      return false;
+    }
+
+    if (_availableItems is null || next is null)
+    {
+      return true;
+    }
+
+    return !_availableItems.SetEquals(next);
   }
 
   /// <summary>Feeds sample values into the preview model (including a shaped FPS sparkline).</summary>
@@ -154,12 +179,16 @@ public sealed class OverlayViewModel : ObservableObject
     FpsCurrent = 144,
     FpsAverage = 140,
     FpsOnePercentLow = 96,
+    FpsFrameTimeMs = 6.9,
+    FpsPointOnePercentLow = 84,
+    GpuPowerW = 210,
     FpsProcessName = "game.exe",
     HardwareStatus = "Hardware sensors connected.",
     FpsStatus = "FPS capture active.",
+    AvailableOverlayItems = OverlayItemSupport.AllItemIds,
     Gpus = new[]
     {
-      new GpuStats("NVIDIA GeForce RTX 5070 Ti", false, 58, 54, 2640, 8420, 16303, 1420),
+      new GpuStats("NVIDIA GeForce RTX 5070 Ti", false, 58, 54, 2640, 8420, 16303, 1420, PowerW: 210),
       new GpuStats("AMD Radeon(TM) Graphics", true, 12, 48, 1800, 512, 2048, null)
     }
   };
@@ -362,7 +391,7 @@ public sealed class OverlayViewModel : ObservableObject
     }
   }
 
-  public void Update(SystemSnapshot snapshot)
+  public bool Update(SystemSnapshot snapshot)
   {
     var hasFps = snapshot.FpsCurrent.HasValue;
 
@@ -424,7 +453,35 @@ public sealed class OverlayViewModel : ObservableObject
     }
 
     _lastSnapshot = snapshot;
+
+    if (snapshot.AvailableOverlayItems is not null &&
+        CapabilitiesChanged(snapshot.AvailableOverlayItems))
+    {
+      _availableItems = snapshot.AvailableOverlayItems;
+      RebuildItems();
+      return true;
+    }
+
     UpdateItemValues(snapshot);
+    return false;
+  }
+
+  /// <summary>
+  /// Updates the capability set used to decide which items are supported and
+  /// rebuilds the item list so unsupported items are omitted (and restored
+  /// with their styles when they become supported again).
+  /// </summary>
+  public void SetAvailableItems(IReadOnlySet<string>? ids)
+  {
+    if (CapabilitiesChanged(ids))
+    {
+      _availableItems = ids;
+      RebuildItems();
+      return;
+    }
+
+    _availableItems = ids;
+    UpdateItemValues(_lastSnapshot);
   }
 
   private void UpdateItemValues(SystemSnapshot snapshot)
@@ -440,8 +497,8 @@ public sealed class OverlayViewModel : ObservableObject
 
     foreach (var item in _items)
     {
+      item.SetSupported(OverlayItemSupport.IsSupported(item.Id, _availableItems));
       item.ResetValueBrush(_valueBrush);
-      item.SetRowLabelOverride(hasSecondGpu ? MultiGpuRowLabel(item.Id) : null);
 
       switch (item.Id)
       {
@@ -453,7 +510,6 @@ public sealed class OverlayViewModel : ObservableObject
           item.SetBarRow(
               CpuModelText,
               CpuUsageText,
-              null,
               _valueBrush,
               CpuValue);
           break;
@@ -462,7 +518,6 @@ public sealed class OverlayViewModel : ObservableObject
           item.SetBarRow(
               GpuModelText,
               GpuUsageText,
-              null,
               _valueBrush,
               GpuValue);
           break;
@@ -471,33 +526,40 @@ public sealed class OverlayViewModel : ObservableObject
           item.SetBarRow(
               RamModelText,
               snapshot.RamTotalGb > 0 ? $"{RamValue:0}%" : string.Empty,
-              null,
               _valueBrush,
               RamValue);
           break;
 
         case "target":
-          item.SetValue(ProcessLabel, null, _valueBrush, _valueBrush);
+          item.SetValue(ProcessLabel, _valueBrush, _valueBrush);
+          break;
+
+        case "fps.frametime":
+          item.SetValue(FormatFrameTime(snapshot.FpsFrameTimeMs), _valueBrush, _valueBrush);
+          break;
+
+        case "fps.low01":
+          item.SetValue(FormatFps(snapshot.FpsPointOnePercentLow), _valueBrush, _valueBrush);
           break;
 
         case "cpu.temp":
-          item.SetValue(CpuTempText, null, TemperatureBrush(snapshot.CpuTempC), _valueBrush);
+          item.SetValue(CpuTempText, TemperatureBrush(snapshot.CpuTempC), _valueBrush);
           break;
 
         case "cpu.clock":
-          item.SetValue(FormatClock(snapshot.CpuClockMhz), null, _valueBrush, _valueBrush);
+          item.SetValue(FormatClock(snapshot.CpuClockMhz), _valueBrush, _valueBrush);
           break;
 
         case "fan":
-          item.SetValue(FormatRpm(snapshot.FanRpm), null, _valueBrush, _valueBrush);
+          item.SetValue(FormatRpm(snapshot.FanRpm), _valueBrush, _valueBrush);
           break;
 
         case "gpu.temp":
-          item.SetValue(GpuTempText, null, TemperatureBrush(snapshot.GpuTempC), _valueBrush);
+          item.SetValue(GpuTempText, TemperatureBrush(snapshot.GpuTempC), _valueBrush);
           break;
 
         case "gpu.clock":
-          item.SetValue(FormatClock(snapshot.GpuClockMhz), null, _valueBrush, _valueBrush);
+          item.SetValue(FormatClock(snapshot.GpuClockMhz), _valueBrush, _valueBrush);
           break;
 
         case "gpu.vram":
@@ -505,7 +567,6 @@ public sealed class OverlayViewModel : ObservableObject
           item.SetBarRow(
               GpuModelText,
               FormatPercent(vramPercent),
-              null,
               _valueBrush,
               vramPercent ?? 0);
           break;
@@ -513,20 +574,22 @@ public sealed class OverlayViewModel : ObservableObject
         case "gpu.vramtemp":
           item.SetValue(
               FormatTemperature(snapshot.GpuVramTempC),
-              null,
               TemperatureBrush(snapshot.GpuVramTempC),
               _valueBrush);
           break;
 
         case "gpu.fan":
-          item.SetValue(FormatRpm(snapshot.GpuFanRpm), null, _valueBrush, _valueBrush);
+          item.SetValue(FormatRpm(snapshot.GpuFanRpm), _valueBrush, _valueBrush);
+          break;
+
+        case "gpu.power":
+          item.SetValue(FormatPower(snapshot.GpuPowerW), _valueBrush, _valueBrush);
           break;
 
         case "gpu2.usage":
           item.SetBarRow(
               gpu2 is null ? string.Empty : ShortenGpuModel(gpu2.Name),
               gpu2?.UsagePercent is { } u2 ? $"{u2:0}%" : string.Empty,
-              null,
               _valueBrush,
               gpu2?.UsagePercent ?? 0);
           break;
@@ -534,13 +597,12 @@ public sealed class OverlayViewModel : ObservableObject
         case "gpu2.temp":
           item.SetValue(
               FormatTemperature(gpu2?.TempC),
-              null,
               TemperatureBrush(gpu2?.TempC),
               _valueBrush);
           break;
 
         case "gpu2.clock":
-          item.SetValue(FormatClock(gpu2?.ClockMhz), null, _valueBrush, _valueBrush);
+          item.SetValue(FormatClock(gpu2?.ClockMhz), _valueBrush, _valueBrush);
           break;
 
         case "gpu2.vram":
@@ -548,33 +610,27 @@ public sealed class OverlayViewModel : ObservableObject
           item.SetBarRow(
               gpu2 is null ? string.Empty : ShortenGpuModel(gpu2.Name),
               FormatPercent(vram2Percent),
-              null,
               _valueBrush,
               vram2Percent ?? 0);
           break;
 
         case "gpu2.fan":
-          item.SetValue(FormatRpm(gpu2?.FanRpm), null, _valueBrush, _valueBrush);
+          item.SetValue(FormatRpm(gpu2?.FanRpm), _valueBrush, _valueBrush);
           break;
       }
     }
-  }
 
-  /// <summary>
-  /// Labels for the generic GPU rows when a second GPU exists, so they read as
-  /// "GPU 1" alongside the dedicated "GPU 2" items instead of an ambiguous
-  /// "GPU".
-  /// </summary>
-  private static string? MultiGpuRowLabel(string id) => id switch
-  {
-    "gpu" => "GPU 1",
-    "gpu.temp" => "GPU 1 TEMP",
-    "gpu.clock" => "GPU 1 CLOCK",
-    "gpu.vram" => "VRAM 1",
-    "gpu.vramtemp" => "VRAM 1 TEMP",
-    "gpu.fan" => "GPU 1 FAN",
-    _ => null
-  };
+    var numberGpuRows = OverlayItemSupport.ShouldNumberGpuRows(
+        _items.Where(i => i.IsSupported).Select(i => i.Id));
+
+    foreach (var item in _items)
+    {
+      var isGpu = OverlayItemSupport.IsGpuPrimary(item.Id) ||
+          OverlayItemSupport.IsGpuSecondary(item.Id);
+      item.SetRowLabelOverride(
+          isGpu && numberGpuRows ? OverlayItemSupport.NumberedRowLabel(item.Id) : null);
+    }
+  }
 
   private static string FormatClock(double? mhz) =>
       mhz.HasValue ? $"{mhz.Value / 1000.0:0.00} GHz" : string.Empty;
@@ -582,24 +638,17 @@ public sealed class OverlayViewModel : ObservableObject
   private static string FormatRpm(double? rpm) =>
       rpm.HasValue ? $"{rpm.Value:0} RPM" : string.Empty;
 
-  private static string FormatVram(double? usedMb, double? totalMb)
-  {
-    if (usedMb is not > 0 || totalMb is not > 0)
-    {
-      return string.Empty;
-    }
-
-    var usedGb = usedMb.Value / 1024.0;
-    var totalGb = totalMb.Value / 1024.0;
-    var percent = Math.Clamp(usedMb.Value / totalMb.Value * 100.0, 0, 100);
-    return $"{usedGb:0.0}/{totalGb:0.0} GB · {percent:0}%";
-  }
-
   private static string FormatPercent(double? percent) =>
       percent.HasValue ? $"{percent.Value:0}%" : string.Empty;
 
+  private static string FormatFrameTime(double? ms) =>
+      ms.HasValue ? $"{ms.Value:0.0} ms" : string.Empty;
+
+  private static string FormatPower(double? watts) =>
+      watts.HasValue ? $"{watts.Value:0} W" : string.Empty;
+
   private static double? VramPercentOrNull(double? usedMb, double? totalMb) =>
-      usedMb is > 0 && totalMb is > 0
+      usedMb is >= 0 && totalMb is > 0
           ? Math.Clamp(usedMb.Value / totalMb.Value * 100.0, 0, 100)
           : null;
 
