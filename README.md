@@ -26,6 +26,7 @@ See [docs/overlay-metrics.md](docs/overlay-metrics.md) for the full survey of ov
 - Click any part of the live preview to change its colour and opacity
 - Start with Windows; single instance (launching again opens Settings)
 - Changes apply immediately, with no Save button
+- **Clean up** menu: scan for unused RAM that can be released without closing apps, stale VRAM held by idle processes (such as local AI models left loaded), or storage clutter (temp files, old downloads, broken shortcuts, empty folders, leftover app data), review the list and tick what to act on. Process cleanup is strict: a process with a window on screen, active audio, or in the same process tree as either is never listed, and a process must be at least 10 minutes old and observed idle before it appears
 - On first open the window is sized to fit both cards, or just **LIVE MONITORING** when the screen is too short
 
 ## Hotkeys
@@ -52,10 +53,30 @@ Open Settings from the tray icon. Changes are saved as you make them.
 
 Close or the window's X exits the app, unless **Minimize to notification area when closing** is enabled.
 
+## Clean up
+
+The **Clean up** menu has three cards, **RAM**, **VRAM** and **Storage**, each with a **Scan & clean up** button that opens its own window and starts scanning immediately.
+
+- **RAM**: lists System Monitor's own .NET garbage and running processes using 100 MB or more whose unused memory can be moved out of RAM without closing them; no app or window is ever closed from the RAM list
+- **VRAM**: lists processes holding 512 MB or more of dedicated video memory that pass the idle process criteria below, such as ComfyUI or llama.cpp with a model left loaded; ticking one and pressing **OK** closes the process so the VRAM is freed for other apps, and windowed processes are closed gracefully
+- **Storage**: lists temp files and folders in `%TEMP%` whose whole tree is unchanged for 24 hours and unused, files in Downloads not changed for 90 days and unused (in-progress downloads excluded), `.lnk` shortcuts on the Desktop and Start Menu whose target no longer exists (only the `.lnk` itself is deleted), empty folders older than 30 days under the main user folders, and `%APPDATA%` / `%LOCALAPPDATA%` folders whose whole tree is unchanged for 180 days, unused and not matching any installed or running program. Files or folders that are in use or changed since the scan are never listed or deleted. System folders, Program Files and links/junctions are never touched
+
+Processes are only listed for cleanup when all of these hold:
+
+- no window on screen: a process with a visible, non-minimized window is never listed, and neither is any process in the same process tree (parent, child or sibling) as one
+- no active audio session, and not in the same process tree as a process with one
+- at least 10 minutes old
+- under 1% CPU and GPU activity and at most 1 KB of I/O in the sample; for VRAM, missing GPU activity is never listed and the sample is 1 second
+- observed idle long enough: 10 minutes for a windowless process, 15 minutes for one with only minimized or hidden windows
+
+Windows has no reliable per-process last-accessed timestamp, so System Monitor tracks each process's last activity itself from CPU and I/O deltas, foreground and on-screen windows, and active audio, saved in `%LOCALAPPDATA%\SystemMonitor\cleanup-idle.json`. Idle time is only counted while System Monitor actually observed the process: a newly seen process starts from zero; a process seen before a gap in monitoring resumes from its previously observed idle time (the gap itself is never counted), never from its start time, and nothing is listed until the full idle period has been observed. When closing, System Monitor verifies the process start time and never kills child processes.
+
+Every item shows its name and a short description, plus its size when it frees space; nothing is checked by default. **Check all** / **Uncheck all** toggles the whole list, **Cancel** closes without changing anything, and **OK** acts only on the ticked items and reports how much was freed and how many items could not be removed. Closing apps can lose unsaved work.
+
 ## Requirements and limits
 
 - Windows 10/11. The .NET 10 SDK is only needed to build; the Release .exe needs no runtime
-- Version 1.1
+- Version 1.2
 - Administrator rights for CPU temperatures and ETW FPS capture
 - CPU temperature and low-level motherboard sensors need the PawnIO kernel driver used by LibreHardwareMonitor 0.9.6. Install it from https://pawnio.eu, with `winget install namazso.PawnIO`, or from the **About** tab (with confirmation), which can also remove it, then restart System Monitor. Without it, CPU temperature is omitted and the live notice explains how to install it; GPU vendor-API readings still work
 - CPU clock falls back to Windows power information when the hardware sensor is unavailable

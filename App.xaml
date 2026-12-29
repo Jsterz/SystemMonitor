@@ -47,6 +47,8 @@
             <SolidColorBrush x:Key="TabStatusBorderBrush" Color="#2F5F8F" />
             <SolidColorBrush x:Key="TabAboutBrush" Color="#2B243F" />
             <SolidColorBrush x:Key="TabAboutBorderBrush" Color="#4B3F72" />
+            <SolidColorBrush x:Key="TabCleanUpBrush" Color="#1E2E26" />
+            <SolidColorBrush x:Key="TabCleanUpBorderBrush" Color="#3F7355" />
 
             <!-- Design tokens (shared metrics) -->
             <sys:Double x:Key="InputHeight">36</sys:Double>
@@ -569,6 +571,50 @@
                 <Setter Property="FontFamily" Value="{DynamicResource MonoFont}" />
                 <Setter Property="FontSize" Value="12" />
                 <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+
+            <!-- Standalone square check box (no content label), unlike the toggle-switch CheckBox above. -->
+            <Style x:Key="CleanupCheckBox" TargetType="CheckBox">
+                <Setter Property="Focusable" Value="False" />
+                <Setter Property="IsTabStop" Value="False" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Width" Value="18" />
+                <Setter Property="Height" Value="18" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="CheckBox">
+                            <Border x:Name="Bd"
+                                    Width="18"
+                                    Height="18"
+                                    Background="{DynamicResource InputBackgroundBrush}"
+                                    BorderBrush="{DynamicResource InputBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="4"
+                                    SnapsToDevicePixels="True">
+                                <Path x:Name="Check"
+                                      Data="M 4,9 L 7.5,12.5 L 14,5.5"
+                                      Stroke="{DynamicResource AccentForegroundBrush}"
+                                      StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      Visibility="Collapsed" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentBrush}" />
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                    <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Opacity" Value="0.85" />
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Opacity" Value="0.45" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
             </Style>
 
         </ResourceDictionary>

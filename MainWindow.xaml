@@ -327,6 +327,7 @@
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
           <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -354,8 +355,20 @@
           </StackPanel>
         </Button>
 
-        <Button x:Name="AboutTab"
+        <Button x:Name="CleanUpTab"
                 Grid.Row="3"
+                Margin="0,8,0,0"
+                Style="{StaticResource MenuTabButton}"
+                Click="MenuCleanUp_Click">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Text="‹" FontSize="13" />
+            <TextBlock Text="Clean up" FontSize="12.5" Margin="8,0,0,0" />
+          </StackPanel>
+        </Button>
+
+        <!-- About must always be the last menu item. -->
+        <Button x:Name="AboutTab"
+                Grid.Row="4"
                 Margin="0,8,0,0"
                 Style="{StaticResource MenuTabButton}"
                 Click="MenuAbout_Click">
@@ -368,7 +381,7 @@
                     Margin="10,0,0,0"
                     VerticalAlignment="Center">
               <TextBlock x:Name="MenuVersionText"
-                         Text="v1.0"
+                         Text="v1.2"
                          FontSize="10.5"
                          Foreground="{DynamicResource MutedBrush}" />
             </Border>
@@ -1356,6 +1369,91 @@
                           Margin="12,0,0,0"
                           ToolTip="Install or uninstall the PawnIO kernel driver with winget. CPU temperature and clock speed need it." />
                 </Grid>
+              </StackPanel>
+            </Border>
+          </controls:EqualHeightWrapPanel>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+
+    <!-- ======================= Clean up panel ======================= -->
+    <Border x:Name="CleanUpPanel"
+            Grid.Row="1"
+            Panel.ZIndex="18"
+            Width="560"
+            Margin="0,0,322,0"
+            HorizontalAlignment="Right"
+            Visibility="Collapsed"
+            Background="{DynamicResource SidebarBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="1,0,0,0">
+      <Grid Margin="18,14,18,14">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0">
+          <TextBlock Text="Clean up" Style="{StaticResource SectionLabel}" FontSize="15" VerticalAlignment="Center" />
+          <Button Style="{StaticResource CloseButton}"
+                  ToolTip="Back to menu"
+                  Width="26"
+                  Height="26"
+                  HorizontalAlignment="Right"
+                  VerticalAlignment="Center"
+                  Click="CloseCleanUpPanel_Click" />
+        </Grid>
+
+        <ScrollViewer Grid.Row="1" Style="{StaticResource OverlayScrollViewer}">
+          <controls:EqualHeightWrapPanel HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,0,-20,0">
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel>
+                <TextBlock Text="RAM" Style="{StaticResource SectionLabel}" Margin="0,0,0,8" />
+                <TextBlock Text="Find unused memory in running processes and in System Monitor that can be released without closing any app."
+                           Style="{StaticResource MutedText}"
+                           FontSize="11.5"
+                           TextWrapping="Wrap" />
+                <Button x:Name="ScanRamButton"
+                        Content="Scan &amp; clean up"
+                        Style="{StaticResource BaseButton}"
+                        HorizontalAlignment="Left"
+                        Margin="0,12,0,0"
+                        Click="ScanRam_Click"
+                        ToolTip="Scan for unused memory that can be released without closing any app." />
+              </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel>
+                <TextBlock Text="VRAM" Style="{StaticResource SectionLabel}" Margin="0,0,0,8" />
+                <TextBlock Text="Find apps holding video memory without using the GPU, such as local AI models left loaded in VRAM. Closing them frees that VRAM for other apps."
+                           Style="{StaticResource MutedText}"
+                           FontSize="11.5"
+                           TextWrapping="Wrap" />
+                <Button x:Name="ScanVramButton"
+                        Content="Scan &amp; clean up"
+                        Style="{StaticResource BaseButton}"
+                        HorizontalAlignment="Left"
+                        Margin="0,12,0,0"
+                        Click="ScanVram_Click"
+                        ToolTip="Scan for processes holding idle VRAM." />
+              </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel>
+                <TextBlock Text="Storage" Style="{StaticResource SectionLabel}" Margin="0,0,0,8" />
+                <TextBlock Text="Find temporary files, old downloads, broken shortcuts, empty folders and leftover app data. System files and installed programs are never touched."
+                           Style="{StaticResource MutedText}"
+                           FontSize="11.5"
+                           TextWrapping="Wrap" />
+                <Button x:Name="ScanStorageButton"
+                        Content="Scan &amp; clean up"
+                        Style="{StaticResource BaseButton}"
+                        HorizontalAlignment="Left"
+                        Margin="0,12,0,0"
+                        Click="ScanStorage_Click"
+                        ToolTip="Scan your folders for files and folders that are safe to remove." />
               </StackPanel>
             </Border>
           </controls:EqualHeightWrapPanel>

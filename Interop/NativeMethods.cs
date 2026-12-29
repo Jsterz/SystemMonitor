@@ -77,6 +77,33 @@ internal static class NativeMethods
   }
 
   [StructLayout(LayoutKind.Sequential)]
+  public struct IO_COUNTERS
+  {
+    public ulong ReadOperationCount;
+    public ulong WriteOperationCount;
+    public ulong OtherOperationCount;
+    public ulong ReadTransferCount;
+    public ulong WriteTransferCount;
+    public ulong OtherTransferCount;
+  }
+
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public struct PROCESSENTRY32W
+  {
+    public uint dwSize;
+    public uint cntUsage;
+    public uint th32ProcessID;
+    public IntPtr th32DefaultHeapID;
+    public uint th32ModuleID;
+    public uint cntThreads;
+    public uint th32ParentProcessID;
+    public int pcPriClassBase;
+    public uint dwFlags;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+    public string szExeFile;
+  }
+
+  [StructLayout(LayoutKind.Sequential)]
   public struct POINT
   {
     public int X;
@@ -155,6 +182,29 @@ internal static class NativeMethods
   [DllImport("user32.dll")]
   [return: MarshalAs(UnmanagedType.Bool)]
   public static extern bool IsWindowVisible(IntPtr hWnd);
+
+  [DllImport("user32.dll")]
+  [return: MarshalAs(UnmanagedType.Bool)]
+  public static extern bool IsIconic(IntPtr hWnd);
+
+  [DllImport("kernel32.dll", SetLastError = true)]
+  [return: MarshalAs(UnmanagedType.Bool)]
+  public static extern bool GetProcessIoCounters(IntPtr hProcess, out IO_COUNTERS lpIoCounters);
+
+  [DllImport("kernel32.dll", SetLastError = true)]
+  public static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
+
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+  [return: MarshalAs(UnmanagedType.Bool)]
+  public static extern bool Process32FirstW(IntPtr hSnapshot, ref PROCESSENTRY32W lppe);
+
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+  [return: MarshalAs(UnmanagedType.Bool)]
+  public static extern bool Process32NextW(IntPtr hSnapshot, ref PROCESSENTRY32W lppe);
+
+  [DllImport("kernel32.dll", SetLastError = true)]
+  [return: MarshalAs(UnmanagedType.Bool)]
+  public static extern bool CloseHandle(IntPtr hObject);
 
   [DllImport("user32.dll")]
   public static extern IntPtr GetForegroundWindow();
@@ -255,6 +305,9 @@ internal static class NativeMethods
 
   [DllImport("user32.dll", SetLastError = true)]
   public static extern IntPtr CopyIcon(IntPtr hIcon);
+
+  [DllImport("psapi.dll", SetLastError = true)]
+  public static extern bool EmptyWorkingSet(IntPtr hProcess);
 
   [DllImport("powrprof.dll", SetLastError = false)]
   public static extern uint CallNtPowerInformation(

@@ -121,7 +121,9 @@ public static class ThemeCatalog
             ["TabStatusBrush"] = "#1B2A38",
             ["TabStatusBorderBrush"] = "#2F5F8F",
             ["TabAboutBrush"] = "#2B243F",
-            ["TabAboutBorderBrush"] = "#4B3F72"
+            ["TabAboutBorderBrush"] = "#4B3F72",
+            ["TabCleanUpBrush"] = "#1E2E26",
+            ["TabCleanUpBorderBrush"] = "#3F7355"
         };
 
         return new ThemePalette(DefaultName, isDark: true, colors);
@@ -166,6 +168,8 @@ public static class ThemeCatalog
         var tabStatusBorder = Blend(surface, "#2563EB", isDark ? 0.50 : 0.40);
         var tabAbout = Blend(surface, "#7C3AED", isDark ? 0.25 : 0.12);
         var tabAboutBorder = Blend(surface, "#7C3AED", isDark ? 0.50 : 0.40);
+        var tabCleanUp = Blend(surface, "#16A34A", isDark ? 0.25 : 0.12);
+        var tabCleanUpBorder = Blend(surface, "#16A34A", isDark ? 0.50 : 0.40);
 
         var colors = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -201,7 +205,9 @@ public static class ThemeCatalog
             ["TabStatusBrush"] = tabStatus,
             ["TabStatusBorderBrush"] = tabStatusBorder,
             ["TabAboutBrush"] = tabAbout,
-            ["TabAboutBorderBrush"] = tabAboutBorder
+            ["TabAboutBorderBrush"] = tabAboutBorder,
+            ["TabCleanUpBrush"] = tabCleanUp,
+            ["TabCleanUpBorderBrush"] = tabCleanUpBorder
         };
 
         return new ThemePalette(name, isDark, colors);

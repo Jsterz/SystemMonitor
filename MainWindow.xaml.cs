@@ -89,7 +89,8 @@ public partial class MainWindow : Window
     None,
     Settings,
     Customize,
-    About
+    About,
+    CleanUp
   }
 
   private MenuPage _activeMenuPage = MenuPage.None;
@@ -916,6 +917,7 @@ public partial class MainWindow : Window
       case MenuPage.Settings: HideSettingsPanel(animate: true, onHidden: closeMenu); break;
       case MenuPage.Customize: HideCustomizePanel(animate: true, onHidden: closeMenu); break;
       case MenuPage.About: HideAboutPanel(animate: true, onHidden: closeMenu); break;
+      case MenuPage.CleanUp: HideCleanUpPanel(animate: true, onHidden: closeMenu); break;
       default: closeMenu(); break;
     }
 
@@ -940,6 +942,8 @@ public partial class MainWindow : Window
         "TabStatusBrush", "TabStatusBorderBrush");
     ApplyMenuTabState(AboutTab, _activeMenuPage == MenuPage.About,
         "TabAboutBrush", "TabAboutBorderBrush");
+    ApplyMenuTabState(CleanUpTab, _activeMenuPage == MenuPage.CleanUp,
+        "TabCleanUpBrush", "TabCleanUpBorderBrush");
   }
 
   private void ApplyMenuTabState(Button tab, bool active, string activeBackgroundKey, string activeBorderKey)
@@ -993,6 +997,7 @@ public partial class MainWindow : Window
       SettingsPanel.Margin = menuOffset;
       CustomizePanel.Margin = menuOffset;
       AboutPanel.Margin = menuOffset;
+      CleanUpPanel.Margin = menuOffset;
     }
     else
     {
@@ -1000,11 +1005,13 @@ public partial class MainWindow : Window
       SettingsPanel.Margin = new Thickness(0);
       CustomizePanel.Margin = new Thickness(0);
       AboutPanel.Margin = new Thickness(0);
+      CleanUpPanel.Margin = new Thickness(0);
     }
 
     SettingsPanel.Width = _sidePanelWidth;
     CustomizePanel.Width = _sidePanelWidth;
     AboutPanel.Width = _sidePanelWidth;
+    CleanUpPanel.Width = _sidePanelWidth;
   }
 
   private void MenuSettings_Click(object sender, RoutedEventArgs e)
@@ -1040,6 +1047,17 @@ public partial class MainWindow : Window
     ShowMenuPage(MenuPage.About);
   }
 
+  private void MenuCleanUp_Click(object sender, RoutedEventArgs e)
+  {
+    if (IsMenuPageOpen(MenuPage.CleanUp))
+    {
+      CloseCleanUpPanel_Click(sender, e);
+      return;
+    }
+
+    ShowMenuPage(MenuPage.CleanUp);
+  }
+
   private void CloseSettings_Click(object sender, RoutedEventArgs e)
   {
     CancelPendingPanelShow();
@@ -1057,6 +1075,18 @@ public partial class MainWindow : Window
     CancelPendingPanelShow();
     HideAboutPanel(animate: true, onHidden: ShowPendingPanel);
   }
+
+  private void CloseCleanUpPanel_Click(object sender, RoutedEventArgs e)
+  {
+    CancelPendingPanelShow();
+    HideCleanUpPanel(animate: true, onHidden: ShowPendingPanel);
+  }
+
+  private void ScanRam_Click(object sender, RoutedEventArgs e) => CleanupWindow.Show(this, CleanupScope.Ram);
+
+  private void ScanVram_Click(object sender, RoutedEventArgs e) => CleanupWindow.Show(this, CleanupScope.Vram);
+
+  private void ScanStorage_Click(object sender, RoutedEventArgs e) => CleanupWindow.Show(this, CleanupScope.Storage);
 
   private void RefreshPawnIoState() => _viewModel.SetPawnIoVersion(PrerequisiteService.GetPawnIoVersion());
 
@@ -1127,6 +1157,7 @@ public partial class MainWindow : Window
       case MenuPage.Settings: CloseSettings_Click(this, e); break;
       case MenuPage.Customize: CloseCustomize_Click(this, e); break;
       case MenuPage.About: CloseAbout_Click(this, e); break;
+      case MenuPage.CleanUp: CloseCleanUpPanel_Click(this, e); break;
     }
   }
 
@@ -1165,6 +1196,7 @@ public partial class MainWindow : Window
         case MenuPage.Settings: HideSettingsPanel(animate: true, onHidden: ShowPendingPanel); break;
         case MenuPage.Customize: HideCustomizePanel(animate: true, onHidden: ShowPendingPanel); break;
         case MenuPage.About: HideAboutPanel(animate: true, onHidden: ShowPendingPanel); break;
+        case MenuPage.CleanUp: HideCleanUpPanel(animate: true, onHidden: ShowPendingPanel); break;
       }
       return;
     }
@@ -1180,6 +1212,7 @@ public partial class MainWindow : Window
     HideSettingsPanel(animate: false);
     HideCustomizePanel(animate: false);
     HideAboutPanel(animate: false);
+    HideCleanUpPanel(animate: false);
 
     if (page == MenuPage.Settings)
     {
@@ -1225,6 +1258,7 @@ public partial class MainWindow : Window
     MenuPage.Settings => SettingsPanel,
     MenuPage.Customize => CustomizePanel,
     MenuPage.About => AboutPanel,
+    MenuPage.CleanUp => CleanUpPanel,
     _ => null
   };
 
@@ -1240,6 +1274,9 @@ public partial class MainWindow : Window
 
   private void HideAboutPanel(bool animate = true, Action? onHidden = null) =>
       HidePanel(AboutPanel, MenuPage.About, animate, onHidden);
+
+  private void HideCleanUpPanel(bool animate = true, Action? onHidden = null) =>
+      HidePanel(CleanUpPanel, MenuPage.CleanUp, animate, onHidden);
 
   private void HidePanel(Border panel, MenuPage page, bool animate, Action? onHidden)
   {

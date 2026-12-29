@@ -797,7 +797,7 @@ public sealed class SettingsViewModel : ObservableObject
     get
     {
       var version = typeof(SettingsViewModel).Assembly.GetName().Version;
-      return "Version " + (version is null ? "1.1" : $"{version.Major}.{version.Minor}");
+      return "Version " + (version is null ? "1.2" : $"{version.Major}.{version.Minor}");
     }
   }
 
