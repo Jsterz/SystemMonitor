@@ -6,33 +6,29 @@ namespace SystemMonitor.Services;
 /// <summary>Scans running processes and suggests RAM cleanup actions.</summary>
 public static class RamCleanupScanner
 {
-  /// <summary>Minimum working set (100 MB) for a process to be suggested for trimming.</summary>
+  /// <summary>Minimum working set (100 MB) for a process to be suggested for closing.</summary>
   public const long MinWorkingSetBytes = 104_857_600;
-
-  /// <summary>Window over which CPU and I/O activity are sampled for each candidate process.</summary>
-  public static readonly TimeSpan CpuSampleWindow = TimeSpan.FromMilliseconds(250);
 
   /// <summary>Snapshot of a process captured during a scan, used to build cleanup items.</summary>
   internal sealed record ProcessCandidate(
       int ProcessId,
       string Name,
       long WorkingSetBytes,
-      TimeSpan Age,
-      TimeSpan IdleDuration,
-      double CpuPercent,
-      long IoDeltaBytes,
-      bool HasOnScreenGui,
-      bool HasBackgroundGuiWindow,
-      bool HasActiveAudioSession,
-      DateTime StartTimeUtc);
+      DateTime StartTimeUtc,
+      string? ExecutablePath = null,
+      string? FileDescription = null,
+      string? CompanyName = null,
+      string? ParentName = null,
+      int ParentProcessId = 0,
+      bool HasWindow = false);
 
   /// <summary>Returns true when the process name is a protected or system process that must not be touched.</summary>
   internal static bool IsExcludedProcess(string? processName) =>
       CleanupProcessPolicy.IsExcludedProcess(processName);
 
   /// <summary>
-  /// Builds trim-process cleanup items from sampled candidates, keeping only long-idle
-  /// background processes, sorted by working set descending.
+  /// Builds close-process cleanup items from scanned candidates, keeping only eligible
+  /// non-critical processes, sorted by working set descending.
   /// </summary>
   internal static IReadOnlyList<CleanupItem> BuildItems(IReadOnlyList<ProcessCandidate> candidates, int ownProcessId)
   {
@@ -64,27 +60,28 @@ public static class RamCleanupScanner
         continue;
       }
 
-      if (!CleanupProcessPolicy.IsFullyIdle(
-              candidate.Age,
-              0,
-              candidate.CpuPercent,
-              candidate.IoDeltaBytes,
-              candidate.HasOnScreenGui,
-              candidate.HasBackgroundGuiWindow,
-              candidate.HasActiveAudioSession,
-              candidate.IdleDuration))
+      if (candidate.StartTimeUtc == default)
       {
         continue;
       }
 
       items.Add(new CleanupItem
       {
-        Kind = CleanupItemKind.TrimProcess,
+        Kind = CleanupItemKind.CloseProcess,
         Scope = CleanupScope.Ram,
         ProcessId = candidate.ProcessId,
         ProcessStartTimeUtc = candidate.StartTimeUtc,
+        ForceClose = true,
         Title = $"{candidate.Name} (PID {candidate.ProcessId})",
-        Description = $"Uses {CleanupFormat.FormatBytes(candidate.WorkingSetBytes)} of RAM; unused pages can be moved out of memory without closing it.",
+        Description = ProcessDescription.Describe(new ProcessFacts(
+            candidate.Name,
+            candidate.ProcessId,
+            candidate.ExecutablePath,
+            candidate.FileDescription,
+            candidate.CompanyName,
+            candidate.ParentName,
+            candidate.ParentProcessId,
+            candidate.HasWindow)),
         SizeBytes = candidate.WorkingSetBytes,
       });
     }
@@ -94,7 +91,7 @@ public static class RamCleanupScanner
 
   /// <summary>
   /// Scans running processes and returns RAM cleanup suggestions: garbage collection first,
-  /// then long-idle background processes whose unused memory can be released without closing them.
+  /// then every non-critical process using at least <see cref="MinWorkingSetBytes"/> of memory.
   /// </summary>
   public static IReadOnlyList<CleanupItem> Scan()
   {
@@ -110,215 +107,117 @@ public static class RamCleanupScanner
       },
     };
 
+    Process[] processes;
     try
     {
-      var gui = CleanupProcessPolicy.GetGuiWindowSnapshot();
-      if (gui is null)
-      {
-        return items;
-      }
-
-      var audio = AudioSessionReader.GetProcessesWithActiveAudio();
-      var parents = CleanupProcessPolicy.GetParentProcessIds();
-
-      Process[] processes;
-      try
-      {
-        processes = Process.GetProcesses();
-      }
-      catch
-      {
-        return items;
-      }
-
-      var nowUtc = DateTime.UtcNow;
-      var kept = new List<KeptProcess>();
-      var candidates = new List<ProcessCandidate>();
-
-      try
-      {
-        foreach (var process in processes)
-        {
-          try
-          {
-            int id;
-            try
-            {
-              id = process.Id;
-            }
-            catch
-            {
-              continue;
-            }
-
-            if (id <= 4 || id == Environment.ProcessId)
-            {
-              continue;
-            }
-
-            string name;
-            try
-            {
-              name = process.ProcessName;
-            }
-            catch
-            {
-              continue;
-            }
-
-            if (IsExcludedProcess(name))
-            {
-              continue;
-            }
-
-            long workingSet;
-            try
-            {
-              workingSet = process.WorkingSet64;
-            }
-            catch
-            {
-              continue;
-            }
-
-            if (workingSet < MinWorkingSetBytes)
-            {
-              continue;
-            }
-
-            DateTime startTimeUtc;
-            TimeSpan cpuBefore;
-            try
-            {
-              startTimeUtc = process.StartTime.ToUniversalTime();
-              cpuBefore = process.TotalProcessorTime;
-            }
-            catch
-            {
-              continue;
-            }
-
-            long? ioBefore = CleanupProcessPolicy.TryReadIoBytes(process);
-            if (ioBefore is null)
-            {
-              continue;
-            }
-
-            var usage = CleanupProcessPolicy.GetTreeUsage(id, gui, audio, parents);
-            var age = CleanupProcessPolicy.GetProcessAge(process, nowUtc);
-            kept.Add(new KeptProcess(
-                process,
-                id,
-                name,
-                workingSet,
-                startTimeUtc,
-                age,
-                usage.HasOnScreenGui,
-                usage.HasBackgroundGuiWindow,
-                usage.HasActiveAudioSession,
-                cpuBefore,
-                ioBefore.Value));
-          }
-          catch
-          {
-            // Skip any process that fails while being evaluated.
-          }
-        }
-
-        if (kept.Count > 0)
-        {
-          Thread.Sleep(CpuSampleWindow);
-        }
-
-        var tracker = CleanupIdleTracker.Instance;
-        foreach (var entry in kept)
-        {
-          try
-          {
-            TimeSpan cpuAfter;
-            long? ioAfter;
-            try
-            {
-              entry.Process.Refresh();
-              cpuAfter = entry.Process.TotalProcessorTime;
-              ioAfter = CleanupProcessPolicy.TryReadIoBytes(entry.Process);
-            }
-            catch
-            {
-              continue;
-            }
-
-            if (ioAfter is null)
-            {
-              continue;
-            }
-
-            double cpuPercent = CleanupProcessPolicy.CalculateCpuPercent(
-                cpuAfter - entry.CpuBefore,
-                CpuSampleWindow);
-            long ioDelta = Math.Max(0, ioAfter.Value - entry.IoBefore);
-
-            bool active = entry.HasOnScreenGui
-                || entry.HasActiveAudioSession
-                || cpuPercent >= CleanupProcessPolicy.MaxIdleCpuPercent
-                || ioDelta > CleanupProcessPolicy.MaxIdleIoBytesPerSample;
-
-            tracker.ObserveProcess(entry.ProcessId, entry.StartTimeUtc, active, nowUtc);
-            var idleDuration = tracker.GetIdleDuration(entry.ProcessId, entry.StartTimeUtc, nowUtc) ?? TimeSpan.Zero;
-
-            candidates.Add(new ProcessCandidate(
-                entry.ProcessId,
-                entry.Name,
-                entry.WorkingSetBytes,
-                entry.Age,
-                idleDuration,
-                cpuPercent,
-                ioDelta,
-                entry.HasOnScreenGui,
-                entry.HasBackgroundGuiWindow,
-                entry.HasActiveAudioSession,
-                entry.StartTimeUtc));
-          }
-          catch
-          {
-            // Skip any process that fails while being sampled.
-          }
-        }
-      }
-      finally
-      {
-        foreach (var process in processes)
-        {
-          try
-          {
-            process.Dispose();
-          }
-          catch
-          {
-            // Ignore dispose failures.
-          }
-        }
-      }
-
-      items.AddRange(BuildItems(candidates, Environment.ProcessId));
-      return items;
+      processes = Process.GetProcesses();
     }
     catch
     {
       return items;
     }
-  }
 
-  private sealed record KeptProcess(
-      Process Process,
-      int ProcessId,
-      string Name,
-      long WorkingSetBytes,
-      DateTime StartTimeUtc,
-      TimeSpan Age,
-      bool HasOnScreenGui,
-      bool HasBackgroundGuiWindow,
-      bool HasActiveAudioSession,
-      TimeSpan CpuBefore,
-      long IoBefore);
+    var candidates = new List<ProcessCandidate>();
+
+    IReadOnlyDictionary<int, int> parentIds = ProcessInfoReader.ReadParentIds();
+    IReadOnlyDictionary<int, string> processNames = ProcessInfoReader.ReadProcessNames();
+
+    try
+    {
+      foreach (var process in processes)
+      {
+        try
+        {
+          int id;
+          try
+          {
+            id = process.Id;
+          }
+          catch
+          {
+            continue;
+          }
+
+          if (id <= 4 || id == Environment.ProcessId)
+          {
+            continue;
+          }
+
+          string name;
+          try
+          {
+            name = process.ProcessName;
+          }
+          catch
+          {
+            continue;
+          }
+
+          if (string.IsNullOrEmpty(name) || IsExcludedProcess(name))
+          {
+            continue;
+          }
+
+          long workingSet;
+          try
+          {
+            workingSet = process.WorkingSet64;
+          }
+          catch
+          {
+            continue;
+          }
+
+          if (workingSet < MinWorkingSetBytes)
+          {
+            continue;
+          }
+
+          DateTime startTimeUtc;
+          try
+          {
+            startTimeUtc = process.StartTime.ToUniversalTime();
+          }
+          catch
+          {
+            continue;
+          }
+
+          ProcessFacts facts = ProcessInfoReader.Read(process, id, name, parentIds, processNames);
+          candidates.Add(new ProcessCandidate(
+              id,
+              name,
+              workingSet,
+              startTimeUtc,
+              facts.ExecutablePath,
+              facts.FileDescription,
+              facts.CompanyName,
+              facts.ParentName,
+              facts.ParentProcessId,
+              facts.HasWindow));
+        }
+        catch
+        {
+          // Skip any process that fails while being evaluated.
+        }
+      }
+    }
+    finally
+    {
+      foreach (var process in processes)
+      {
+        try
+        {
+          process.Dispose();
+        }
+        catch
+        {
+          // Ignore dispose failures.
+        }
+      }
+    }
+
+    items.AddRange(BuildItems(candidates, Environment.ProcessId));
+    return items;
+  }
 }

@@ -1409,51 +1409,51 @@
             <Border Style="{StaticResource SettingsCard}">
               <StackPanel>
                 <TextBlock Text="RAM" Style="{StaticResource SectionLabel}" Margin="0,0,0,8" />
-                <TextBlock Text="Find unused memory in running processes and in System Monitor that can be released without closing any app."
+                <TextBlock Text="List running processes using RAM or video memory (VRAM) with their PID. Closing one ends that process and frees both, like Task Manager's End task."
                            Style="{StaticResource MutedText}"
                            FontSize="11.5"
                            TextWrapping="Wrap" />
                 <Button x:Name="ScanRamButton"
-                        Content="Scan &amp; clean up"
+                        Content="Clean"
                         Style="{StaticResource BaseButton}"
                         HorizontalAlignment="Left"
                         Margin="0,12,0,0"
                         Click="ScanRam_Click"
-                        ToolTip="Scan for unused memory that can be released without closing any app." />
+                        ToolTip="Scan for processes using RAM or VRAM." />
               </StackPanel>
             </Border>
 
             <Border Style="{StaticResource SettingsCard}">
               <StackPanel>
-                <TextBlock Text="VRAM" Style="{StaticResource SectionLabel}" Margin="0,0,0,8" />
-                <TextBlock Text="Find apps holding video memory without using the GPU, such as local AI models left loaded in VRAM. Closing them frees that VRAM for other apps."
-                           Style="{StaticResource MutedText}"
-                           FontSize="11.5"
-                           TextWrapping="Wrap" />
-                <Button x:Name="ScanVramButton"
-                        Content="Scan &amp; clean up"
-                        Style="{StaticResource BaseButton}"
-                        HorizontalAlignment="Left"
-                        Margin="0,12,0,0"
-                        Click="ScanVram_Click"
-                        ToolTip="Scan for processes holding idle VRAM." />
-              </StackPanel>
-            </Border>
-
-            <Border Style="{StaticResource SettingsCard}">
-              <StackPanel>
-                <TextBlock Text="Storage" Style="{StaticResource SectionLabel}" Margin="0,0,0,8" />
-                <TextBlock Text="Find temporary files, old downloads, broken shortcuts, empty folders and leftover app data. System files and installed programs are never touched."
+                <TextBlock Text="STORAGE" Style="{StaticResource SectionLabel}" Margin="0,0,0,8" />
+                <TextBlock Text="Find temporary files, downloads, broken shortcuts, empty folders and leftover app data. Items in use by a process, system files and installed programs are never touched."
                            Style="{StaticResource MutedText}"
                            FontSize="11.5"
                            TextWrapping="Wrap" />
                 <Button x:Name="ScanStorageButton"
-                        Content="Scan &amp; clean up"
+                        Content="Clean"
                         Style="{StaticResource BaseButton}"
                         HorizontalAlignment="Left"
                         Margin="0,12,0,0"
                         Click="ScanStorage_Click"
                         ToolTip="Scan your folders for files and folders that are safe to remove." />
+              </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel>
+                <TextBlock Text="SYSTEM TRAY" Style="{StaticResource SectionLabel}" Margin="0,0,0,8" />
+                <TextBlock Text="Remove duplicate notification area icon entries that Windows keeps for each app, show every icon on the taskbar and restore the hidden icons arrow. Nothing running is closed."
+                           Style="{StaticResource MutedText}"
+                           FontSize="11.5"
+                           TextWrapping="Wrap" />
+                <Button x:Name="CleanTrayButton"
+                        Content="Clean"
+                        Style="{StaticResource BaseButton}"
+                        HorizontalAlignment="Left"
+                        Margin="0,12,0,0"
+                        Click="CleanTray_Click"
+                        ToolTip="Find duplicate tray icon entries and restore the tray icon settings." />
               </StackPanel>
             </Border>
           </controls:EqualHeightWrapPanel>

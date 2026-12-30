@@ -1,47 +1,35 @@
 using System.Diagnostics;
-using System.Globalization;
 using SystemMonitor.Models;
 
 namespace SystemMonitor.Services;
 
-/// <summary>Scans running processes and suggests VRAM cleanup actions for idle GPU memory holders.</summary>
+/// <summary>Scans running processes and suggests VRAM cleanup actions for processes holding dedicated GPU memory.</summary>
 public static class VramCleanupScanner
 {
-  /// <summary>Minimum dedicated GPU memory (512 MB) for a process to be suggested for closing.</summary>
-  public const long MinDedicatedBytes = 536_870_912;
-
-  /// <summary>GPU utilization percentage below which a process is considered idle.</summary>
-  public const double MaxIdleUtilizationPercent = 1.0;
-
-  /// <summary>Window used to sample per-process GPU utilization.</summary>
-  public static readonly TimeSpan UtilizationWindow = TimeSpan.FromSeconds(1);
-
   /// <summary>Snapshot of a process captured during a scan, used to build VRAM cleanup items.</summary>
   internal sealed record VramCandidate(
       int ProcessId,
       string Name,
       long DedicatedBytes,
-      TimeSpan Age,
-      TimeSpan IdleDuration,
-      double CpuPercent,
-      long IoDeltaBytes,
-      bool HasOnScreenGui,
-      bool HasBackgroundGuiWindow,
-      bool HasActiveAudioSession,
-      DateTime StartTimeUtc);
+      DateTime StartTimeUtc,
+      long WorkingSetBytes = 0,
+      string? ExecutablePath = null,
+      string? FileDescription = null,
+      string? CompanyName = null,
+      string? ParentName = null,
+      int ParentProcessId = 0,
+      bool HasWindow = false);
 
   /// <summary>
-  /// Builds VRAM cleanup items from sampled candidates and per-process GPU utilization,
-  /// keeping only long-idle background processes, sorted by dedicated memory descending.
+  /// Builds VRAM cleanup items from sampled candidates, sorted by total RAM plus dedicated VRAM descending.
   /// Entries for the same process id are summed before filtering.
   /// </summary>
   internal static IReadOnlyList<CleanupItem> BuildItems(
       IReadOnlyList<VramCandidate> candidates,
-      IReadOnlyDictionary<int, double> utilization,
       int ownProcessId)
   {
     var items = new List<CleanupItem>();
-    if (candidates is null || utilization is null)
+    if (candidates is null)
     {
       return items;
     }
@@ -71,9 +59,9 @@ public static class VramCleanupScanner
     foreach (int pid in order)
     {
       var candidate = byPid[pid];
-      var dedicated = totals[pid];
+      var total = totals[pid];
 
-      if (pid == ownProcessId)
+      if (pid == ownProcessId || pid <= 4)
       {
         continue;
       }
@@ -83,25 +71,12 @@ public static class VramCleanupScanner
         continue;
       }
 
-      if (dedicated < MinDedicatedBytes)
+      if (total <= 0)
       {
         continue;
       }
 
-      if (!utilization.TryGetValue(pid, out var gpuUtil) || double.IsNaN(gpuUtil) || gpuUtil < 0)
-      {
-        continue;
-      }
-
-      if (!CleanupProcessPolicy.IsFullyIdle(
-              candidate.Age,
-              gpuUtil,
-              candidate.CpuPercent,
-              candidate.IoDeltaBytes,
-              candidate.HasOnScreenGui,
-              candidate.HasBackgroundGuiWindow,
-              candidate.HasActiveAudioSession,
-              candidate.IdleDuration))
+      if (candidate.StartTimeUtc == default)
       {
         continue;
       }
@@ -111,20 +86,29 @@ public static class VramCleanupScanner
         Kind = CleanupItemKind.CloseProcess,
         Scope = CleanupScope.Vram,
         ProcessId = pid,
-        ForceClose = true,
-        Title = $"{candidate.Name} (PID {pid})",
-        SizeBytes = dedicated,
-        Description = $"Holds {CleanupFormat.FormatBytes(dedicated)} of VRAM but is not using the GPU ({gpuUtil.ToString("0.#", CultureInfo.InvariantCulture)}% activity). Closing it frees that VRAM for other apps.",
         ProcessStartTimeUtc = candidate.StartTimeUtc,
+        ForceClose = true,
+        SizeBytes = Math.Max(0, candidate.WorkingSetBytes),
+        VramBytes = total,
+        Title = $"{candidate.Name} (PID {pid})",
+        Description = ProcessDescription.Describe(new ProcessFacts(
+            candidate.Name,
+            pid,
+            candidate.ExecutablePath,
+            candidate.FileDescription,
+            candidate.CompanyName,
+            candidate.ParentName,
+            candidate.ParentProcessId,
+            candidate.HasWindow)),
       });
     }
 
-    return items.OrderByDescending(item => item.SizeBytes).ToList();
+    return items.OrderByDescending(item => item.SizeBytes + item.VramBytes).ToList();
   }
 
   /// <summary>
-  /// Scans running processes and returns VRAM cleanup suggestions for long-idle background
-  /// processes that hold dedicated GPU memory. Never throws.
+  /// Scans running processes and returns VRAM cleanup suggestions for every process holding
+  /// dedicated GPU memory. Never throws.
   /// </summary>
   public static IReadOnlyList<CleanupItem> Scan()
   {
@@ -142,54 +126,53 @@ public static class VramCleanupScanner
             : entry.DedicatedBytes;
       }
 
-      var candidatePids = totals
-          .Where(pair => pair.Key > 0 && pair.Key != ownProcessId && pair.Value >= MinDedicatedBytes)
-          .Select(pair => pair.Key)
-          .ToList();
-      if (candidatePids.Count == 0)
-      {
-        return items;
-      }
+      var parentIds = ProcessInfoReader.ReadParentIds();
+      var names = ProcessInfoReader.ReadProcessNames();
 
-      var gui = CleanupProcessPolicy.GetGuiWindowSnapshot();
-      if (gui is null)
+      var candidates = new List<VramCandidate>();
+      foreach (var pair in totals)
       {
-        return items;
-      }
+        int pid = pair.Key;
+        long total = pair.Value;
+        if (total <= 0 || pid <= 4 || pid == ownProcessId)
+        {
+          continue;
+        }
 
-      var audio = AudioSessionReader.GetProcessesWithActiveAudio();
-      var parents = CleanupProcessPolicy.GetParentProcessIds();
-      var nowUtc = DateTime.UtcNow;
-
-      var before = new List<BeforeSample>(candidatePids.Count);
-      foreach (int pid in candidatePids)
-      {
         Process? process = null;
         try
         {
           process = Process.GetProcessById(pid);
           var name = process.ProcessName;
           var startTimeUtc = process.StartTime.ToUniversalTime();
-          var age = CleanupProcessPolicy.GetProcessAge(process, nowUtc);
-          var usage = CleanupProcessPolicy.GetTreeUsage(pid, gui, audio, parents);
-          var cpuBefore = process.TotalProcessorTime;
-          var ioBefore = CleanupProcessPolicy.TryReadIoBytes(process);
-          if (ioBefore is null)
+          if (string.IsNullOrEmpty(name) || CleanupProcessPolicy.IsExcludedProcess(name))
           {
             continue;
           }
 
-          before.Add(new BeforeSample(
+          long workingSetBytes = 0;
+          try
+          {
+            workingSetBytes = process.WorkingSet64;
+          }
+          catch
+          {
+            workingSetBytes = 0;
+          }
+
+          var facts = ProcessInfoReader.Read(process, pid, name, parentIds, names);
+          candidates.Add(new VramCandidate(
               pid,
               name,
-              totals[pid],
+              total,
               startTimeUtc,
-              age,
-              usage.HasOnScreenGui,
-              usage.HasBackgroundGuiWindow,
-              usage.HasActiveAudioSession,
-              cpuBefore,
-              ioBefore.Value));
+              workingSetBytes,
+              facts.ExecutablePath,
+              facts.FileDescription,
+              facts.CompanyName,
+              facts.ParentName,
+              facts.ParentProcessId,
+              facts.HasWindow));
         }
         catch
         {
@@ -201,70 +184,7 @@ public static class VramCleanupScanner
         }
       }
 
-      if (before.Count == 0)
-      {
-        return items;
-      }
-
-      var utilization = GpuMemoryReader.ReadUtilizationPercent(candidatePids, UtilizationWindow);
-      var afterUtc = DateTime.UtcNow;
-      var tracker = CleanupIdleTracker.Instance;
-      var candidates = new List<VramCandidate>(before.Count);
-
-      foreach (var entry in before)
-      {
-        Process? process = null;
-        try
-        {
-          process = Process.GetProcessById(entry.ProcessId);
-          process.Refresh();
-          var cpuAfter = process.TotalProcessorTime;
-          var ioAfter = CleanupProcessPolicy.TryReadIoBytes(process);
-          if (ioAfter is null)
-          {
-            continue;
-          }
-
-          var cpuPercent = CleanupProcessPolicy.CalculateCpuPercent(
-              cpuAfter - entry.CpuBefore,
-              UtilizationWindow);
-          var ioDelta = Math.Max(0, ioAfter.Value - entry.IoBefore);
-          var gpuUtil = utilization.TryGetValue(entry.ProcessId, out var value) ? value : double.NaN;
-
-          var active = entry.HasOnScreenGui
-              || entry.HasActiveAudioSession
-              || double.IsNaN(gpuUtil)
-              || gpuUtil >= MaxIdleUtilizationPercent
-              || cpuPercent >= CleanupProcessPolicy.MaxIdleCpuPercent
-              || ioDelta > CleanupProcessPolicy.MaxIdleIoBytesPerSample;
-
-          tracker.ObserveProcess(entry.ProcessId, entry.StartTimeUtc, active, afterUtc);
-          var idleDuration = tracker.GetIdleDuration(entry.ProcessId, entry.StartTimeUtc, afterUtc) ?? TimeSpan.Zero;
-
-          candidates.Add(new VramCandidate(
-              entry.ProcessId,
-              entry.Name,
-              entry.DedicatedBytes,
-              entry.Age,
-              idleDuration,
-              cpuPercent,
-              ioDelta,
-              entry.HasOnScreenGui,
-              entry.HasBackgroundGuiWindow,
-              entry.HasActiveAudioSession,
-              entry.StartTimeUtc));
-        }
-        catch
-        {
-          // Skip processes that cannot be sampled.
-        }
-        finally
-        {
-          process?.Dispose();
-        }
-      }
-
-      items = BuildItems(candidates, utilization, ownProcessId);
+      items = BuildItems(candidates, ownProcessId);
       return items;
     }
     catch
@@ -272,16 +192,4 @@ public static class VramCleanupScanner
       return items;
     }
   }
-
-  private sealed record BeforeSample(
-      int ProcessId,
-      string Name,
-      long DedicatedBytes,
-      DateTime StartTimeUtc,
-      TimeSpan Age,
-      bool HasOnScreenGui,
-      bool HasBackgroundGuiWindow,
-      bool HasActiveAudioSession,
-      TimeSpan CpuBefore,
-      long IoBefore);
 }

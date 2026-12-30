@@ -38,6 +38,6 @@ public sealed class CleanupItemViewModel : ObservableObject
   /// <summary>User-facing explanation of what the action does.</summary>
   public string Description => Item.Description;
 
-  /// <summary>Formatted estimated size, or empty when the item frees no bytes.</summary>
-  public string SizeText => Item.SizeBytes > 0 ? CleanupFormat.FormatBytes(Item.SizeBytes) : "";
+  /// <summary>Formatted memory usage (RAM, plus VRAM in parentheses when present), or empty when the item frees no memory.</summary>
+  public string SizeText => CleanupFormat.FormatUsage(Item.SizeBytes, Item.VramBytes);
 }

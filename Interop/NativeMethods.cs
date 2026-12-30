@@ -44,6 +44,14 @@ internal static class NativeMethods
 
   public const int ProcessorInformation = 11;
 
+  public const uint DeleteAccess = 0x00010000;
+  public const uint FileShareReadWrite = 0x00000003;
+  public const uint OpenExisting = 3;
+  public const uint FileFlagBackupSemantics = 0x02000000;
+  public static readonly IntPtr InvalidHandleValue = new(-1);
+  public const int ErrorFileNotFound = 2;
+  public const int ErrorPathNotFound = 3;
+
   [StructLayout(LayoutKind.Sequential)]
   public struct PROCESSOR_POWER_INFORMATION
   {
@@ -205,6 +213,16 @@ internal static class NativeMethods
   [DllImport("kernel32.dll", SetLastError = true)]
   [return: MarshalAs(UnmanagedType.Bool)]
   public static extern bool CloseHandle(IntPtr hObject);
+
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+  public static extern IntPtr CreateFileW(
+      string lpFileName,
+      uint dwDesiredAccess,
+      uint dwShareMode,
+      IntPtr lpSecurityAttributes,
+      uint dwCreationDisposition,
+      uint dwFlagsAndAttributes,
+      IntPtr hTemplateFile);
 
   [DllImport("user32.dll")]
   public static extern IntPtr GetForegroundWindow();

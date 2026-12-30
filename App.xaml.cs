@@ -41,7 +41,6 @@ public partial class App : Application
   private AppSettings? _settings;
   private ImageSource? _appIcon;
   private bool _isExiting;
-  private bool _cleanupIdleTrackerStarted;
   private bool _activationPending;
   private bool _showingDispatcherErrorDialog;
   private bool _isApplyingSettings;
@@ -189,8 +188,6 @@ public partial class App : Application
           });
 
       _monitor.Start();
-      CleanupIdleTracker.Instance.Start();
-      _cleanupIdleTrackerStarted = true;
 
       if (_settings.ShowOverlayOnStart)
       {
@@ -1052,25 +1049,6 @@ public partial class App : Application
     catch
     {
       // Window may already be closed.
-    }
-
-    // Stop the idle tracker before releasing the single-instance mutex so a
-    // replacement instance can never read/write cleanup-idle.json while this
-    // instance is still flushing its state. Only the instance that actually
-    // started the tracker may stop it; secondary launches that failed
-    // TryAcquirePrimary and early startup failures never started it and must
-    // not touch the primary's state file.
-    if (_cleanupIdleTrackerStarted)
-    {
-      _cleanupIdleTrackerStarted = false;
-      try
-      {
-        CleanupIdleTracker.Instance.Stop();
-      }
-      catch (Exception)
-      {
-        // Best effort: shutdown continues regardless.
-      }
     }
 
     // Disposed last, after the windows above: the listener stops and the

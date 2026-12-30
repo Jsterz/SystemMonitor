@@ -14,17 +14,107 @@ public static class CleanupScanService
     return items.OrderByDescending(i => i.SizeBytes).Take(max).ToList();
   }
 
+  /// <summary>
+  /// Combines RAM and VRAM process suggestions into a single RAM-scoped list: non-process RAM items keep
+  /// their order, matching processes are merged with their VRAM usage, and VRAM-only processes are added
+  /// as RAM-scoped items. Process items are sorted by RAM plus VRAM bytes descending after non-process items.
+  /// </summary>
+  internal static IReadOnlyList<CleanupItem> MergeProcessItems(
+      IReadOnlyList<CleanupItem> ramItems,
+      IReadOnlyList<CleanupItem> vramItems)
+  {
+    var result = new List<CleanupItem>();
+    var matchedVramPids = new HashSet<int>();
+    var vramByPid = new Dictionary<int, CleanupItem>();
+    foreach (var item in vramItems)
+    {
+      if (item.Kind == CleanupItemKind.CloseProcess)
+      {
+        vramByPid.TryAdd(item.ProcessId, item);
+      }
+    }
+
+    var processItems = new List<CleanupItem>();
+    foreach (var item in ramItems)
+    {
+      if (item.Kind != CleanupItemKind.CloseProcess)
+      {
+        result.Add(item);
+        continue;
+      }
+
+      if (vramByPid.TryGetValue(item.ProcessId, out var vram) &&
+          Math.Abs((item.ProcessStartTimeUtc - vram.ProcessStartTimeUtc).TotalSeconds) <= 1)
+      {
+        matchedVramPids.Add(item.ProcessId);
+        processItems.Add(Copy(item, CleanupScope.Ram, vramBytes: vram.VramBytes > 0 ? vram.VramBytes : item.VramBytes));
+      }
+      else
+      {
+        processItems.Add(Copy(item, CleanupScope.Ram));
+      }
+    }
+
+    foreach (var pair in vramByPid)
+    {
+      if (!matchedVramPids.Contains(pair.Key))
+      {
+        processItems.Add(Copy(pair.Value, CleanupScope.Ram));
+      }
+    }
+
+    result.AddRange(processItems.OrderByDescending(item => item.SizeBytes + item.VramBytes));
+    return result;
+  }
+
+  private static CleanupItem Copy(CleanupItem source, CleanupScope scope, long? vramBytes = null)
+  {
+    return new CleanupItem
+    {
+      Kind = source.Kind,
+      Scope = scope,
+      Title = source.Title,
+      Description = source.Description,
+      TargetPath = source.TargetPath,
+      ProcessId = source.ProcessId,
+      ProcessStartTimeUtc = source.ProcessStartTimeUtc,
+      LastWriteTimeUtc = source.LastWriteTimeUtc,
+      SizeBytes = source.SizeBytes,
+      VramBytes = vramBytes ?? source.VramBytes,
+      ForceClose = source.ForceClose,
+      PruneEmptyParents = source.PruneEmptyParents,
+      RegistryPath = source.RegistryPath,
+      RegistryValueName = source.RegistryValueName,
+      RegistryValue = source.RegistryValue,
+    };
+  }
+
   /// <summary>Scans for cleanup candidates in the given scope.</summary>
   public static IReadOnlyList<CleanupItem> Scan(CleanupScope scope, DateTime nowUtc, StorageScanOptions? options = null)
   {
     switch (scope)
     {
       case CleanupScope.Ram:
-        return RamCleanupScanner.Scan();
+      {
+        IReadOnlyList<CleanupItem> ram = RamCleanupScanner.Scan();
+        IReadOnlyList<CleanupItem> vram;
+        try
+        {
+          vram = VramCleanupScanner.Scan();
+        }
+        catch
+        {
+          vram = Array.Empty<CleanupItem>();
+        }
+
+        return MergeProcessItems(ram, vram);
+      }
       case CleanupScope.Vram:
         return VramCleanupScanner.Scan();
       case CleanupScope.Storage:
         return ScanStorage(nowUtc, options);
+      case CleanupScope.SystemTray:
+        return TrayCleanupScanner.ScanRegistry();
       default:
         return Array.Empty<CleanupItem>();
     }

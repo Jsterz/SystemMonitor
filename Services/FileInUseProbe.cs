@@ -1,3 +1,6 @@
+using System.Runtime.InteropServices;
+using SystemMonitor.Interop;
+
 namespace SystemMonitor.Services;
 
 /// <summary>Probes whether files or directory trees are currently in use by another process.</summary>
@@ -10,16 +13,108 @@ public static class FileInUseProbe
   {
     try
     {
-      using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None, bufferSize: 1);
-      return false;
+      try
+      {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None, bufferSize: 1);
+        return false;
+      }
+      catch (FileNotFoundException)
+      {
+        return false;
+      }
+      catch (DirectoryNotFoundException)
+      {
+        return false;
+      }
+      catch (UnauthorizedAccessException)
+      {
+        // Fall through to the delete-access probe below; ReadOnly files or
+        // read-only share handles can fail here without being in use.
+      }
+      catch (IOException)
+      {
+        return true;
+      }
+
+      if (string.IsNullOrWhiteSpace(path))
+      {
+        return false;
+      }
+
+      FileAttributes attributes;
+      try
+      {
+        attributes = File.GetAttributes(path);
+      }
+      catch (FileNotFoundException)
+      {
+        return false;
+      }
+      catch (DirectoryNotFoundException)
+      {
+        return false;
+      }
+      catch (Exception)
+      {
+        return true;
+      }
+
+      if ((attributes & FileAttributes.ReadOnly) != 0)
+      {
+        return false;
+      }
+
+      IntPtr handle = NativeMethods.CreateFileW(
+          path,
+          NativeMethods.DeleteAccess,
+          NativeMethods.FileShareReadWrite,
+          IntPtr.Zero,
+          NativeMethods.OpenExisting,
+          0,
+          IntPtr.Zero);
+      if (handle != NativeMethods.InvalidHandleValue)
+      {
+        NativeMethods.CloseHandle(handle);
+        return false;
+      }
+
+      int error = Marshal.GetLastWin32Error();
+      return error != NativeMethods.ErrorFileNotFound && error != NativeMethods.ErrorPathNotFound;
     }
-    catch (FileNotFoundException)
+    catch (Exception)
     {
-      return false;
+      return true;
     }
-    catch (DirectoryNotFoundException)
+  }
+
+  /// <summary>Returns true when an open handle to the directory prevents deletion or renaming.</summary>
+  /// <param name="path">Path of the directory to probe.</param>
+  /// <returns>True when the directory has an incompatible open handle; false when missing or unlocked.</returns>
+  public static bool IsDirectoryHandleInUse(string path)
+  {
+    try
     {
-      return false;
+      if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
+      {
+        return false;
+      }
+
+      IntPtr handle = NativeMethods.CreateFileW(
+          path,
+          NativeMethods.DeleteAccess,
+          NativeMethods.FileShareReadWrite,
+          IntPtr.Zero,
+          NativeMethods.OpenExisting,
+          NativeMethods.FileFlagBackupSemantics,
+          IntPtr.Zero);
+      if (handle != NativeMethods.InvalidHandleValue)
+      {
+        NativeMethods.CloseHandle(handle);
+        return false;
+      }
+
+      int error = Marshal.GetLastWin32Error();
+      return error != NativeMethods.ErrorFileNotFound && error != NativeMethods.ErrorPathNotFound;
     }
     catch (Exception)
     {
@@ -37,6 +132,11 @@ public static class FileInUseProbe
       if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
       {
         return false;
+      }
+
+      if (IsDirectoryHandleInUse(path))
+      {
+        return true;
       }
 
       var pending = new Stack<string>();

@@ -10,7 +10,7 @@ namespace SystemMonitor.Services;
 public static class LeftoverAppDataScanner
 {
   /// <summary>Folders last modified more recently than this age are never reported.</summary>
-  public static readonly TimeSpan LeftoverMinAge = TimeSpan.FromDays(180);
+  public static readonly TimeSpan LeftoverMinAge = TimeSpan.FromDays(30);
 
   private static readonly HashSet<string> ExcludedNames = new(StringComparer.OrdinalIgnoreCase)
   {
@@ -405,6 +405,11 @@ public static class LeftoverAppDataScanner
     while (pending.Count > 0)
     {
       var current = pending.Pop();
+
+      if (FileInUseProbe.IsDirectoryHandleInUse(current))
+      {
+        hasInUseFile = true;
+      }
 
       try
       {

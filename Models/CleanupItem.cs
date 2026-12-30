@@ -11,6 +11,9 @@ public enum CleanupScope
 
   /// <summary>Disk storage.</summary>
   Storage,
+
+  /// <summary>Notification-area (system tray) icon entries stored in the registry.</summary>
+  SystemTray,
 }
 
 /// <summary>The action performed when a cleanup item is executed.</summary>
@@ -30,6 +33,12 @@ public enum CleanupItemKind
 
   /// <summary>Delete a directory tree.</summary>
   DeleteDirectory,
+
+  /// <summary>Delete a registry key tree.</summary>
+  DeleteRegistryKey,
+
+  /// <summary>Write a DWORD value to the registry.</summary>
+  SetRegistryDword,
 }
 
 /// <summary>A single suggested cleanup action shown to the user.</summary>
@@ -68,11 +77,26 @@ public sealed class CleanupItem
   /// <summary>Estimated number of bytes freed by the action.</summary>
   public long SizeBytes { get; init; }
 
+  /// <summary>Dedicated video memory (VRAM) held by the process, in bytes; 0 when none.</summary>
+  public long VramBytes { get; init; }
+
   /// <summary>
   /// When true, a windowless process may be terminated when it holds idle VRAM.
   /// Windowed processes are still closed gracefully.
   /// </summary>
   public bool ForceClose { get; init; }
+
+  /// <summary>When true, deleting this empty directory also deletes ancestor folders that become empty, stopping at user-profile/scan roots.</summary>
+  public bool PruneEmptyParents { get; init; }
+
+  /// <summary>HKCU-relative registry key path; null for non-registry items.</summary>
+  public string? RegistryPath { get; init; }
+
+  /// <summary>Value name for <see cref="CleanupItemKind.SetRegistryDword"/>; null otherwise.</summary>
+  public string? RegistryValueName { get; init; }
+
+  /// <summary>Value written by <see cref="CleanupItemKind.SetRegistryDword"/>; 0 otherwise.</summary>
+  public int RegistryValue { get; init; }
 }
 
 /// <summary>The outcome of executing a set of cleanup items.</summary>

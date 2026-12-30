@@ -34,4 +34,20 @@ public static class CleanupFormat
 
     return $"{value.ToString("0.#", CultureInfo.InvariantCulture)} {Units[unitIndex]}";
   }
+
+  /// <summary>
+  /// Formats memory usage as RAM with optional VRAM in parentheses when both are present,
+  /// or just VRAM when only VRAM is held. Returns empty when no memory is reported.
+  /// </summary>
+  public static string FormatUsage(long ramBytes, long vramBytes)
+  {
+    if (vramBytes <= 0)
+    {
+      return ramBytes > 0 ? FormatBytes(ramBytes) : "";
+    }
+
+    return ramBytes > 0
+      ? $"{FormatBytes(ramBytes)} ({FormatBytes(vramBytes)} VRAM)"
+      : $"{FormatBytes(vramBytes)} VRAM";
+  }
 }

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Management;
 
 namespace SystemMonitor.Services;
 
@@ -25,6 +26,14 @@ public static class GpuMemoryReader
   /// <summary>Counter name for GPU engine utilization percentage.</summary>
   public const string UtilizationCounter = "Utilization Percentage";
 
+  private const string WmiScopePath = @"\\.\root\cimv2";
+
+  private const string GpuProcessMemoryWmiQuery =
+    "SELECT Name, DedicatedUsage FROM Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory";
+
+  private const string GpuEngineWmiQuery =
+    "SELECT Name, UtilizationPercentage FROM Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine";
+
   /// <summary>Extracts the process id from a GPU performance counter instance name.</summary>
   internal static int? ParseProcessId(string instanceName)
   {
@@ -45,50 +54,43 @@ public static class GpuMemoryReader
     return null;
   }
 
-  /// <summary>Reads dedicated GPU memory per process. Never throws.</summary>
-  public static IReadOnlyList<ProcessGpuMemory> ReadDedicatedMemory()
+  /// <summary>
+  /// Aggregates raw dedicated-memory rows per process, skipping rows without a valid
+  /// process id and rows with non-positive or non-finite byte values.
+  /// </summary>
+  internal static IReadOnlyList<ProcessGpuMemory> AggregateDedicated(
+    IEnumerable<(string InstanceName, double DedicatedBytes)> rows)
   {
     var totals = new Dictionary<int, long>();
-    try
+    if (rows is null)
     {
-      if (!PerformanceCounterCategory.Exists(ProcessMemoryCategory))
-      {
-        return Array.Empty<ProcessGpuMemory>();
-      }
-
-      var category = new PerformanceCounterCategory(ProcessMemoryCategory);
-      foreach (var instanceName in category.GetInstanceNames())
-      {
-        var pid = ParseProcessId(instanceName);
-        if (pid is null)
-        {
-          continue;
-        }
-
-        PerformanceCounter? counter = null;
-        var value = 0d;
-        try
-        {
-          counter = new PerformanceCounter(ProcessMemoryCategory, DedicatedUsageCounter, instanceName, readOnly: true);
-          value = counter.NextValue();
-        }
-        catch
-        {
-          // Treat unreadable counters as zero.
-          value = 0;
-        }
-        finally
-        {
-          counter?.Dispose();
-        }
-
-        var bytes = (long)value;
-        totals[pid.Value] = totals.TryGetValue(pid.Value, out var existing) ? existing + bytes : bytes;
-      }
+      return Array.Empty<ProcessGpuMemory>();
     }
-    catch
+
+    foreach (var row in rows)
     {
-      // Return whatever was collected so far.
+      var pid = ParseProcessId(row.InstanceName);
+      if (pid is null)
+      {
+        continue;
+      }
+
+      var bytes = row.DedicatedBytes;
+      if (double.IsNaN(bytes) || double.IsInfinity(bytes) || bytes <= 0 || bytes >= (double)long.MaxValue)
+      {
+        continue;
+      }
+
+      var value = (long)bytes;
+      if (totals.TryGetValue(pid.Value, out var existing))
+      {
+        // Saturate instead of overflowing when summing per-process totals.
+        totals[pid.Value] = existing > long.MaxValue - value ? long.MaxValue : existing + value;
+      }
+      else
+      {
+        totals[pid.Value] = value;
+      }
     }
 
     var results = new List<ProcessGpuMemory>(totals.Count);
@@ -98,6 +100,55 @@ public static class GpuMemoryReader
     }
 
     return results;
+  }
+
+  /// <summary>Reads dedicated GPU memory per process. Never throws.</summary>
+  public static IReadOnlyList<ProcessGpuMemory> ReadDedicatedMemory()
+  {
+    try
+    {
+      if (!TryCategoryExists(ProcessMemoryCategory))
+      {
+        return ReadDedicatedMemoryFromWmi();
+      }
+
+      var rows = new List<(string InstanceName, double DedicatedBytes)>();
+      try
+      {
+        var category = new PerformanceCounterCategory(ProcessMemoryCategory);
+        foreach (var instanceName in category.GetInstanceNames())
+        {
+          PerformanceCounter? counter = null;
+          var value = 0d;
+          try
+          {
+            counter = new PerformanceCounter(ProcessMemoryCategory, DedicatedUsageCounter, instanceName, readOnly: true);
+            value = counter.NextValue();
+          }
+          catch
+          {
+            // Treat unreadable counters as zero.
+            value = 0;
+          }
+          finally
+          {
+            counter?.Dispose();
+          }
+
+          rows.Add((instanceName, value));
+        }
+      }
+      catch
+      {
+        // Return whatever was collected so far.
+      }
+
+      return AggregateDedicated(rows);
+    }
+    catch
+    {
+      return Array.Empty<ProcessGpuMemory>();
+    }
   }
 
   /// <summary>
@@ -116,9 +167,9 @@ public static class GpuMemoryReader
     var counters = new List<(int ProcessId, PerformanceCounter Counter)>();
     try
     {
-      if (!PerformanceCounterCategory.Exists(EngineCategory))
+      if (!TryCategoryExists(EngineCategory))
       {
-        return results;
+        return ReadUtilizationPercentFromWmi(wanted, window);
       }
 
       var category = new PerformanceCounterCategory(EngineCategory);
@@ -178,6 +229,102 @@ public static class GpuMemoryReader
       {
         entry.Counter.Dispose();
       }
+    }
+
+    return results;
+  }
+
+  private static bool TryCategoryExists(string categoryName)
+  {
+    try
+    {
+      return PerformanceCounterCategory.Exists(categoryName);
+    }
+    catch
+    {
+      // Localized Windows category names can make the lookup throw; treat as missing.
+      return false;
+    }
+  }
+
+  private static IReadOnlyList<ProcessGpuMemory> ReadDedicatedMemoryFromWmi()
+  {
+    var rows = new List<(string InstanceName, double DedicatedBytes)>();
+    try
+    {
+      using var searcher = new ManagementObjectSearcher(
+        new ManagementScope(WmiScopePath),
+        new ObjectQuery(GpuProcessMemoryWmiQuery));
+
+      using var collection = searcher.Get();
+      foreach (ManagementBaseObject item in collection)
+      {
+        using (item)
+        {
+          try
+          {
+            var name = Convert.ToString(item["Name"]) ?? string.Empty;
+            var bytes = Convert.ToDouble(item["DedicatedUsage"]);
+            rows.Add((name, bytes));
+          }
+          catch
+          {
+            // Skip malformed rows.
+          }
+        }
+      }
+    }
+    catch
+    {
+      // Return whatever was collected.
+    }
+
+    return AggregateDedicated(rows);
+  }
+
+  private static IReadOnlyDictionary<int, double> ReadUtilizationPercentFromWmi(HashSet<int> wanted, TimeSpan window)
+  {
+    var results = new Dictionary<int, double>();
+    try
+    {
+      Thread.Sleep(window);
+
+      using var searcher = new ManagementObjectSearcher(
+        new ManagementScope(WmiScopePath),
+        new ObjectQuery(GpuEngineWmiQuery));
+
+      using var collection = searcher.Get();
+      foreach (ManagementBaseObject item in collection)
+      {
+        using (item)
+        {
+          try
+          {
+            var name = Convert.ToString(item["Name"]) ?? string.Empty;
+            var pid = ParseProcessId(name);
+            if (pid is null || !wanted.Contains(pid.Value))
+            {
+              continue;
+            }
+
+            var value = Convert.ToDouble(item["UtilizationPercentage"]);
+            if (double.IsNaN(value) || double.IsInfinity(value))
+            {
+              continue;
+            }
+
+            results[pid.Value] = results.TryGetValue(pid.Value, out var existing) ? existing + value : value;
+          }
+          catch
+          {
+            // Skip malformed rows.
+          }
+        }
+      }
+    }
+    catch
+    {
+      return new Dictionary<int, double>();
     }
 
     return results;

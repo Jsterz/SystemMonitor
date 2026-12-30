@@ -83,7 +83,7 @@ public static class StorageCleanupScanner
   public static readonly TimeSpan TempMinAge = TimeSpan.FromHours(24);
 
   /// <summary>Minimum age of downloaded files before they are suggested for deletion.</summary>
-  public static readonly TimeSpan DownloadsMinAge = TimeSpan.FromDays(90);
+  public static readonly TimeSpan DownloadsMinAge = TimeSpan.FromDays(30);
 
   /// <summary>Minimum age of empty folders before they are suggested for deletion.</summary>
   public static readonly TimeSpan EmptyFolderMinAge = TimeSpan.FromDays(30);
@@ -420,6 +420,11 @@ public static class StorageCleanupScanner
 
       if (lastWriteUtc <= cutoff)
       {
+        if (FileInUseProbe.IsDirectoryInUse(directory))
+        {
+          return;
+        }
+
         string fullPath = Path.GetFullPath(directory);
         string date = lastWriteUtc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         items.Add(new CleanupItem
@@ -431,6 +436,7 @@ public static class StorageCleanupScanner
           TargetPath = fullPath,
           SizeBytes = 0,
           LastWriteTimeUtc = lastWriteUtc,
+          PruneEmptyParents = true,
         });
         return;
       }

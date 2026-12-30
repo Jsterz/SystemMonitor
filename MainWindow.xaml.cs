@@ -1084,9 +1084,9 @@ public partial class MainWindow : Window
 
   private void ScanRam_Click(object sender, RoutedEventArgs e) => CleanupWindow.Show(this, CleanupScope.Ram);
 
-  private void ScanVram_Click(object sender, RoutedEventArgs e) => CleanupWindow.Show(this, CleanupScope.Vram);
-
   private void ScanStorage_Click(object sender, RoutedEventArgs e) => CleanupWindow.Show(this, CleanupScope.Storage);
+
+  private void CleanTray_Click(object sender, RoutedEventArgs e) => CleanupWindow.Show(this, CleanupScope.SystemTray);
 
   private void RefreshPawnIoState() => _viewModel.SetPawnIoVersion(PrerequisiteService.GetPawnIoVersion());
 

@@ -36,6 +36,7 @@ public sealed class CleanupViewModel : ObservableObject
     CleanupScope.Ram => "Clean up RAM",
     CleanupScope.Vram => "Clean up VRAM",
     CleanupScope.Storage => "Clean up Storage",
+    CleanupScope.SystemTray => "Clean up System Tray",
     _ => "",
   };
 
@@ -43,11 +44,13 @@ public sealed class CleanupViewModel : ObservableObject
   public string Subtitle => Scope switch
   {
     CleanupScope.Ram =>
-        "Scans for fully idle background processes with no window on screen and no audio playing whose unused memory can be released without closing anything. Minimized or hidden apps become eligible after 15 minutes without activity.",
+        "Lists every running process using 100 MB or more of RAM or holding video memory (VRAM), with its PID. Each entry explains what the program is, where its file is and which program started it. Ticking one and pressing OK ends that process (like Task Manager's End task) and frees both its RAM and VRAM; system processes are never listed.",
     CleanupScope.Vram =>
-        "Scans for fully idle background processes with no window on screen and no audio or video playing that hold video memory, such as local AI models left loaded in VRAM. Minimized or hidden apps become eligible after 15 minutes without activity.",
+        "Lists every process currently holding dedicated video memory, with its PID, such as local AI models left loaded in VRAM. Ticking one and pressing OK ends that process and frees that VRAM.",
     CleanupScope.Storage =>
-        "Scans your folders for stale temporary files, old downloads, broken shortcuts, empty folders and leftover app data. In-use, recently changed and system items are not shown.",
+        "Scans your folders for temporary files, downloads, broken shortcuts, empty folders and leftover app data. Items currently in use by a process and system items are not listed.",
+    CleanupScope.SystemTray =>
+        "Scans the notification area entries Windows keeps for each tray icon. Ticking an item and pressing OK removes duplicate entries, shows every remaining icon on the taskbar and restores the hidden icons arrow. No running program is closed.",
     _ => "",
   };
 
@@ -115,7 +118,7 @@ public sealed class CleanupViewModel : ObservableObject
 
       _statusText = Items.Count == 0
           ? "Nothing to clean was found."
-          : $"Found {Items.Count} {(Items.Count == 1 ? "item" : "items")} ({CleanupFormat.FormatBytes(Items.Sum(i => i.Item.SizeBytes))}).";
+          : $"Found {Items.Count} {(Items.Count == 1 ? "item" : "items")} ({CleanupFormat.FormatBytes(Items.Sum(i => i.Item.SizeBytes + i.Item.VramBytes))}).";
     }
     catch (Exception ex)
     {
@@ -170,8 +173,34 @@ public sealed class CleanupViewModel : ObservableObject
         Items.Remove(vm);
       }
 
+      var rescanned = false;
+      if (_isCleaning)
+      {
+        try
+        {
+          var items = await _scanAsync(Scope);
+          ClearItems();
+          foreach (var item in items)
+          {
+            var vm = new CleanupItemViewModel(item);
+            vm.CheckedChanged += RaiseState;
+            Items.Add(vm);
+          }
+
+          rescanned = true;
+        }
+        catch
+        {
+          // Keep the current items when the re-scan fails.
+        }
+      }
+
       _isFinished = true;
       _statusText = BuildResultText(result);
+      if (rescanned && Items.Count > 0)
+      {
+        _statusText += $" {Items.Count} {(Items.Count == 1 ? "item" : "items")} still listed.";
+      }
     }
     catch (Exception ex)
     {

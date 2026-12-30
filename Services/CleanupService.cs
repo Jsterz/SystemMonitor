@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using SystemMonitor.Interop;
 using SystemMonitor.Models;
+using Microsoft.Win32;
 
 namespace SystemMonitor.Services;
 
@@ -12,6 +13,7 @@ public static class CleanupService
   private const string ProcessChangedMessage = "The process has changed since the scan.";
   private const string ChangedItemMessage = "The item changed since the scan.";
   private const string MissingTargetPathMessage = "The item has no target path.";
+  private const string RegistryEntryCannotBeCleanedMessage = "The registry entry cannot be cleaned.";
 
   /// <summary>
   /// Returns true when the process still matches the identity recorded for the item.
@@ -93,6 +95,10 @@ public static class CleanupService
           return DeleteFile(item, out freedBytes, out error);
         case CleanupItemKind.DeleteDirectory:
           return DeleteDirectory(item, out freedBytes, out error);
+        case CleanupItemKind.DeleteRegistryKey:
+          return DeleteRegistryKeyItem(item, out freedBytes, out error);
+        case CleanupItemKind.SetRegistryDword:
+          return SetRegistryDwordItem(item, out freedBytes, out error);
         default:
           error = $"Unsupported cleanup item kind {item.Kind}.";
           return false;
@@ -240,6 +246,21 @@ public static class CleanupService
           return false;
         }
 
+        if (item.ForceClose)
+        {
+          process.Kill(entireProcessTree: false);
+          process.WaitForExit(2000);
+
+          if (process.HasExited)
+          {
+            freedBytes = Math.Max(0, item.SizeBytes + item.VramBytes);
+            return true;
+          }
+
+          error = $"Could not close {item.Title}.";
+          return false;
+        }
+
         bool hasWindow;
         try
         {
@@ -262,7 +283,7 @@ public static class CleanupService
 
           if (process.HasExited)
           {
-            freedBytes = Math.Max(0, item.SizeBytes);
+            freedBytes = Math.Max(0, item.SizeBytes + item.VramBytes);
             return true;
           }
 
@@ -270,22 +291,7 @@ public static class CleanupService
           return false;
         }
 
-        if (!item.ForceClose)
-        {
-          error = $"\"{item.Title}\" has no window to close.";
-          return false;
-        }
-
-        process.Kill();
-        process.WaitForExit(2000);
-
-        if (process.HasExited)
-        {
-          freedBytes = Math.Max(0, item.SizeBytes);
-          return true;
-        }
-
-        error = $"Could not close {item.Title}.";
+        error = $"\"{item.Title}\" has no window to close.";
         return false;
       }
       catch (Win32Exception ex)
@@ -361,6 +367,110 @@ public static class CleanupService
     }
   }
 
+  private static string? GetNotifyIconChildSegment(string? path)
+  {
+    var prefix = TrayRegistry.NotifyIconRoot + "\\";
+    if (string.IsNullOrWhiteSpace(path) || !path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+    {
+      return null;
+    }
+
+    var child = path.Substring(prefix.Length);
+    if (string.IsNullOrWhiteSpace(child) || child.Contains('\\'))
+    {
+      return null;
+    }
+
+    return child;
+  }
+
+  private static bool DeleteRegistryKeyItem(CleanupItem item, out long freedBytes, out string? error)
+  {
+    freedBytes = 0;
+    error = null;
+
+    var child = GetNotifyIconChildSegment(item.RegistryPath);
+    if (child == null)
+    {
+      error = RegistryEntryCannotBeCleanedMessage;
+      return false;
+    }
+
+    try
+    {
+      using var root = Registry.CurrentUser.OpenSubKey(TrayRegistry.NotifyIconRoot, writable: true);
+      if (root == null)
+      {
+        return true;
+      }
+
+      root.DeleteSubKey(child, throwOnMissingSubKey: false);
+      return true;
+    }
+    catch (Exception ex)
+    {
+      error = $"{item.Title}: {ex.Message}";
+      return false;
+    }
+  }
+
+  private static bool SetRegistryDwordItem(CleanupItem item, out long freedBytes, out string? error)
+  {
+    freedBytes = 0;
+    error = null;
+
+    var path = item.RegistryPath;
+    if (string.IsNullOrWhiteSpace(item.RegistryValueName) || string.IsNullOrWhiteSpace(path))
+    {
+      error = RegistryEntryCannotBeCleanedMessage;
+      return false;
+    }
+
+    var isNotifyIcon = GetNotifyIconChildSegment(path) != null;
+    var isTrayNotify = string.Equals(path, TrayRegistry.TrayNotifyPath, StringComparison.OrdinalIgnoreCase);
+    var isExplorer = string.Equals(path, TrayRegistry.ExplorerPath, StringComparison.OrdinalIgnoreCase);
+    if (!isNotifyIcon && !isTrayNotify && !isExplorer)
+    {
+      error = RegistryEntryCannotBeCleanedMessage;
+      return false;
+    }
+
+    try
+    {
+      RegistryKey? key;
+      if (isNotifyIcon)
+      {
+        key = Registry.CurrentUser.OpenSubKey(path, writable: true);
+        if (key == null)
+        {
+          error = ChangedItemMessage;
+          return false;
+        }
+      }
+      else
+      {
+        key = Registry.CurrentUser.CreateSubKey(path);
+        if (key == null)
+        {
+          error = RegistryEntryCannotBeCleanedMessage;
+          return false;
+        }
+      }
+
+      using (key)
+      {
+        key.SetValue(item.RegistryValueName, item.RegistryValue, RegistryValueKind.DWord);
+      }
+
+      return true;
+    }
+    catch (Exception ex)
+    {
+      error = $"{item.Title}: {ex.Message}";
+      return false;
+    }
+  }
+
   private static bool DeleteDirectory(CleanupItem item, out long freedBytes, out string? error)
   {
     freedBytes = 0;
@@ -391,6 +501,11 @@ public static class CleanupService
 
       if (!Directory.Exists(path))
       {
+        if (item.PruneEmptyParents)
+        {
+          PruneEmptyParents(path);
+        }
+
         return true;
       }
 
@@ -402,6 +517,114 @@ public static class CleanupService
       freedBytes = 0;
       error = $"{item.Title}: {ex.Message}";
       return false;
+    }
+  }
+
+  private static string NormalizeDirectoryPath(string path)
+  {
+    return path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+  }
+
+  private static string[] GetProtectedRoots()
+  {
+    var roots = new List<string>();
+    var specialFolders = new[]
+    {
+      Environment.SpecialFolder.UserProfile,
+      Environment.SpecialFolder.Desktop,
+      Environment.SpecialFolder.CommonDesktopDirectory,
+      Environment.SpecialFolder.MyDocuments,
+      Environment.SpecialFolder.MyPictures,
+      Environment.SpecialFolder.MyMusic,
+      Environment.SpecialFolder.MyVideos,
+      Environment.SpecialFolder.ApplicationData,
+      Environment.SpecialFolder.LocalApplicationData,
+      Environment.SpecialFolder.StartMenu,
+      Environment.SpecialFolder.CommonStartMenu,
+    };
+
+    foreach (var folder in specialFolders)
+    {
+      try
+      {
+        var value = Environment.GetFolderPath(folder);
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+          roots.Add(NormalizeDirectoryPath(value));
+        }
+      }
+      catch
+      {
+        // Ignore folders that cannot be resolved.
+      }
+    }
+
+    try
+    {
+      var temp = Path.GetTempPath();
+      if (!string.IsNullOrWhiteSpace(temp))
+      {
+        roots.Add(NormalizeDirectoryPath(temp));
+      }
+    }
+    catch
+    {
+      // Ignore an unresolvable temp path.
+    }
+
+    return roots.ToArray();
+  }
+
+  /// <summary>
+  /// Removes empty parent directories above <paramref name="path"/> until a non-empty,
+  /// protected, reparse-point, hidden/system, or root directory is reached. Never throws.
+  /// </summary>
+  private static void PruneEmptyParents(string path)
+  {
+    try
+    {
+      var protectedRoots = GetProtectedRoots();
+      var parent = Path.GetDirectoryName(NormalizeDirectoryPath(path));
+
+      while (!string.IsNullOrEmpty(parent))
+      {
+        try
+        {
+          if (Path.GetPathRoot(parent) == parent)
+          {
+            return;
+          }
+
+          var attributes = File.GetAttributes(parent);
+          if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System)) != 0)
+          {
+            return;
+          }
+
+          var normalizedParent = NormalizeDirectoryPath(parent);
+          if (protectedRoots.Any(root => string.Equals(root, normalizedParent, StringComparison.OrdinalIgnoreCase)))
+          {
+            return;
+          }
+
+          if (Directory.GetFileSystemEntries(parent).Length > 0)
+          {
+            return;
+          }
+
+          Directory.Delete(parent, recursive: false);
+        }
+        catch
+        {
+          return;
+        }
+
+        parent = Path.GetDirectoryName(NormalizeDirectoryPath(parent));
+      }
+    }
+    catch
+    {
+      // Pruning is best-effort; the deleted item still counts as removed.
     }
   }
 
