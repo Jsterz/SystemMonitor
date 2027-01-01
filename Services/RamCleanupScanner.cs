@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using SystemMonitor.Models;
 
 namespace SystemMonitor.Services;
@@ -20,7 +22,8 @@ public static class RamCleanupScanner
       string? CompanyName = null,
       string? ParentName = null,
       int ParentProcessId = 0,
-      bool HasWindow = false);
+      bool HasWindow = false,
+      string? OpenPath = null);
 
   /// <summary>Returns true when the process name is a protected or system process that must not be touched.</summary>
   internal static bool IsExcludedProcess(string? processName) =>
@@ -30,7 +33,10 @@ public static class RamCleanupScanner
   /// Builds close-process cleanup items from scanned candidates, keeping only eligible
   /// non-critical processes, sorted by working set descending.
   /// </summary>
-  internal static IReadOnlyList<CleanupItem> BuildItems(IReadOnlyList<ProcessCandidate> candidates, int ownProcessId)
+  internal static IReadOnlyList<CleanupItem> BuildItems(
+      IReadOnlyList<ProcessCandidate> candidates,
+      int ownProcessId,
+      IReadOnlySet<int>? runningProcessIds = null)
   {
     var items = new List<CleanupItem>();
     if (candidates is null)
@@ -50,6 +56,11 @@ public static class RamCleanupScanner
         continue;
       }
 
+      if (CleanupProcessPolicy.IsChildProcess(candidate.ParentProcessId, candidate.ParentName, runningProcessIds))
+      {
+        continue;
+      }
+
       if (string.IsNullOrEmpty(candidate.Name) || IsExcludedProcess(candidate.Name))
       {
         continue;
@@ -65,23 +76,26 @@ public static class RamCleanupScanner
         continue;
       }
 
+      ProcessDescriptionParts description = ProcessDescription.DescribeParts(new ProcessFacts(
+          candidate.Name,
+          candidate.ProcessId,
+          candidate.ExecutablePath,
+          candidate.FileDescription,
+          candidate.CompanyName,
+          candidate.ParentName,
+          candidate.ParentProcessId,
+          candidate.HasWindow));
       items.Add(new CleanupItem
       {
         Kind = CleanupItemKind.CloseProcess,
         Scope = CleanupScope.Ram,
         ProcessId = candidate.ProcessId,
         ProcessStartTimeUtc = candidate.StartTimeUtc,
+        OpenPath = candidate.OpenPath ?? candidate.ExecutablePath,
         ForceClose = true,
         Title = $"{candidate.Name} (PID {candidate.ProcessId})",
-        Description = ProcessDescription.Describe(new ProcessFacts(
-            candidate.Name,
-            candidate.ProcessId,
-            candidate.ExecutablePath,
-            candidate.FileDescription,
-            candidate.CompanyName,
-            candidate.ParentName,
-            candidate.ParentProcessId,
-            candidate.HasWindow)),
+        Publisher = description.Publisher ?? "",
+        Description = description.Purpose,
         SizeBytes = candidate.WorkingSetBytes,
       });
     }
@@ -217,7 +231,8 @@ public static class RamCleanupScanner
       }
     }
 
-    items.AddRange(BuildItems(candidates, Environment.ProcessId));
+    IReadOnlySet<int> runningIds = new HashSet<int>(processNames.Keys);
+    items.AddRange(BuildItems(candidates, Environment.ProcessId, runningIds));
     return items;
   }
 }

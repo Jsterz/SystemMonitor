@@ -67,10 +67,12 @@ public sealed class FpsMonitor : IDisposable
       return;
     }
 
+    TraceEventSession? session = null;
+
     try
     {
       // The default constructor replaces an orphaned session with the same name.
-      var session = new TraceEventSession("SystemMonitor-FPS");
+      session = new TraceEventSession("SystemMonitor-FPS");
       session.EnableProvider(DxgiProvider, TraceEventLevel.Verbose, DxgiPresentKeyword);
       session.EnableProvider(D3d9Provider, TraceEventLevel.Verbose, DxgiPresentKeyword);
       session.Source.Dynamic.All += OnTraceEvent;
@@ -91,13 +93,15 @@ public sealed class FpsMonitor : IDisposable
 
       try
       {
-        _session?.Dispose();
+        session?.Dispose();
       }
       catch
       {
         // Ignore.
       }
 
+      session = null;
+      _pumpThread = null;
       _session = null;
     }
     catch (Exception ex)
@@ -106,13 +110,15 @@ public sealed class FpsMonitor : IDisposable
 
       try
       {
-        _session?.Dispose();
+        session?.Dispose();
       }
       catch
       {
         // Ignore.
       }
 
+      session = null;
+      _pumpThread = null;
       _session = null;
     }
   }

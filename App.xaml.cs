@@ -42,7 +42,7 @@ public partial class App : Application
   private ImageSource? _appIcon;
   private bool _isExiting;
   private bool _activationPending;
-  private bool _showingDispatcherErrorDialog;
+  private bool _reportingDispatcherError;
   private bool _isApplyingSettings;
   private DispatcherTimer? _persistTimer;
   private SystemSnapshot? _lastSnapshot;
@@ -235,33 +235,34 @@ public partial class App : Application
   {
     // Keep the app running after a UI-thread failure instead of losing the
     // overlay and settings state to a crash; only the first failure at a
-    // time gets a dialog so a repeating fault does not stack modal dialogs
-    // over the settings window.
+    // time is reported so a repeating fault does not stack messages. The
+    // report is delivered silently into the settings window so no window is
+    // created, shown, or activated and the user's foreground work and input
+    // are never interrupted.
     e.Handled = true;
 
-    if (_isExiting || _showingDispatcherErrorDialog)
+    if (_isExiting || _reportingDispatcherError)
     {
       return;
     }
 
-    _showingDispatcherErrorDialog = true;
+    _reportingDispatcherError = true;
 
     try
     {
-      MessageBox.Show(
+      var message =
           "System Monitor encountered an unexpected error and will try to keep running.\n\n" +
-          e.Exception.Message,
-          "System Monitor",
-          MessageBoxButton.OK,
-          MessageBoxImage.Error);
+          e.Exception.Message;
+
+      _main?.ShowSettingsError(message);
     }
     catch
     {
-      // The dialog is best-effort.
+      // Reporting the failure is best-effort.
     }
     finally
     {
-      _showingDispatcherErrorDialog = false;
+      _reportingDispatcherError = false;
     }
   }
 
@@ -468,6 +469,7 @@ public partial class App : Application
 
     var hotkeysChanged = changedHotkeys.Count > 0;
     var showOverlayChanged = applyStartup && settings.ShowOverlayOnStart != _settings.ShowOverlayOnStart;
+    var alwaysOnTopChanged = applyGeneral && settings.AlwaysOnTop != _settings.AlwaysOnTop;
 
     _settings = settings;
 
@@ -509,7 +511,7 @@ public partial class App : Application
       }
     }
 
-    if (applyDisplay || applyAppearance)
+    if (applyDisplay || applyAppearance || alwaysOnTopChanged)
     {
       _overlay.ApplyLiveSettings(_settings);
       _tray?.SetOverlayVisible(_overlay.IsVisible);

@@ -131,7 +131,7 @@
                 <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                 <Setter Property="BorderThickness" Value="0" />
                 <Setter Property="Padding" Value="12,7" />
-                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="FontSize" Value="{StaticResource InputFontSize}" />
                 <Setter Property="MinHeight" Value="36" />
                 <Setter Property="Cursor" Value="Hand" />
                 <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -344,7 +344,7 @@
                 <Setter Property="Focusable" Value="False" />
                 <Setter Property="IsTabStop" Value="False" />
                 <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="FontSize" Value="{StaticResource InputFontSize}" />
                 <Setter Property="Cursor" Value="Hand" />
                 <Setter Property="Template">
                     <Setter.Value>
@@ -394,7 +394,7 @@
             <!-- ComboBox -->
             <Style TargetType="ComboBoxItem">
                 <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="FontSize" Value="{StaticResource InputFontSize}" />
                 <Setter Property="Padding" Value="10,7" />
                 <Setter Property="Template">
                     <Setter.Value>
@@ -553,10 +553,7 @@
                 <Setter Property="VerticalContentAlignment" Value="Center" />
             </Style>
 
-            <Style x:Key="SubsectionTitle" TargetType="TextBlock">
-                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-                <Setter Property="FontSize" Value="13" />
-                <Setter Property="FontWeight" Value="SemiBold" />
+            <Style x:Key="SubsectionTitle" TargetType="TextBlock" BasedOn="{StaticResource SectionLabel}">
                 <Setter Property="Margin" Value="0,0,0,12" />
             </Style>
 

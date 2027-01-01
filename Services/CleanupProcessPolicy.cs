@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Runtime.InteropServices;
 using SystemMonitor.Interop;
 
@@ -90,6 +92,41 @@ public static class CleanupProcessPolicy
   /// <summary>Returns true when the process name is a protected or system process that must not be touched.</summary>
   internal static bool IsExcludedProcess(string? processName) =>
       !string.IsNullOrEmpty(processName) && ExcludedProcessNames.Contains(processName);
+
+  /// <summary>Returns true when the parent name is a shell or system host that owns unrelated child processes.</summary>
+  internal static bool IsShellParentName(string? parentName)
+  {
+    if (string.IsNullOrWhiteSpace(parentName))
+    {
+      return false;
+    }
+
+    string trimmed = parentName.Trim();
+    return trimmed.Equals("explorer", StringComparison.OrdinalIgnoreCase)
+        || trimmed.Equals("services", StringComparison.OrdinalIgnoreCase)
+        || trimmed.Equals("svchost", StringComparison.OrdinalIgnoreCase);
+  }
+
+  /// <summary>
+  /// Returns true when the process is a live child of a non-shell parent process that is still running.
+  /// </summary>
+  internal static bool IsChildProcess(
+      int parentProcessId,
+      string? parentName,
+      IReadOnlySet<int>? runningProcessIds = null)
+  {
+    if (parentProcessId <= 4 || IsShellParentName(parentName))
+    {
+      return false;
+    }
+
+    if (runningProcessIds is not null && !runningProcessIds.Contains(parentProcessId))
+    {
+      return false;
+    }
+
+    return true;
+  }
 
   /// <summary>
   /// Enumerates all top-level windows and classifies owning processes as on-screen

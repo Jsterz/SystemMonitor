@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using SystemMonitor.Models;
 
 namespace SystemMonitor.Services;
@@ -18,7 +20,8 @@ public static class VramCleanupScanner
       string? CompanyName = null,
       string? ParentName = null,
       int ParentProcessId = 0,
-      bool HasWindow = false);
+      bool HasWindow = false,
+      string? OpenPath = null);
 
   /// <summary>
   /// Builds VRAM cleanup items from sampled candidates, sorted by total RAM plus dedicated VRAM descending.
@@ -26,7 +29,8 @@ public static class VramCleanupScanner
   /// </summary>
   internal static IReadOnlyList<CleanupItem> BuildItems(
       IReadOnlyList<VramCandidate> candidates,
-      int ownProcessId)
+      int ownProcessId,
+      IReadOnlySet<int>? runningProcessIds = null)
   {
     var items = new List<CleanupItem>();
     if (candidates is null)
@@ -66,6 +70,11 @@ public static class VramCleanupScanner
         continue;
       }
 
+      if (CleanupProcessPolicy.IsChildProcess(candidate.ParentProcessId, candidate.ParentName, runningProcessIds))
+      {
+        continue;
+      }
+
       if (string.IsNullOrEmpty(candidate.Name) || CleanupProcessPolicy.IsExcludedProcess(candidate.Name))
       {
         continue;
@@ -81,25 +90,28 @@ public static class VramCleanupScanner
         continue;
       }
 
+      ProcessDescriptionParts description = ProcessDescription.DescribeParts(new ProcessFacts(
+          candidate.Name,
+          pid,
+          candidate.ExecutablePath,
+          candidate.FileDescription,
+          candidate.CompanyName,
+          candidate.ParentName,
+          candidate.ParentProcessId,
+          candidate.HasWindow));
       items.Add(new CleanupItem
       {
         Kind = CleanupItemKind.CloseProcess,
         Scope = CleanupScope.Vram,
         ProcessId = pid,
         ProcessStartTimeUtc = candidate.StartTimeUtc,
+        OpenPath = candidate.OpenPath ?? candidate.ExecutablePath,
         ForceClose = true,
         SizeBytes = Math.Max(0, candidate.WorkingSetBytes),
         VramBytes = total,
         Title = $"{candidate.Name} (PID {pid})",
-        Description = ProcessDescription.Describe(new ProcessFacts(
-            candidate.Name,
-            pid,
-            candidate.ExecutablePath,
-            candidate.FileDescription,
-            candidate.CompanyName,
-            candidate.ParentName,
-            candidate.ParentProcessId,
-            candidate.HasWindow)),
+        Publisher = description.Publisher ?? "",
+        Description = description.Purpose,
       });
     }
 
@@ -184,7 +196,7 @@ public static class VramCleanupScanner
         }
       }
 
-      items = BuildItems(candidates, ownProcessId);
+      items = BuildItems(candidates, ownProcessId, new HashSet<int>(names.Keys));
       return items;
     }
     catch

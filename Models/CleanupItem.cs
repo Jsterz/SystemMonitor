@@ -56,8 +56,14 @@ public sealed class CleanupItem
   /// <summary>User-facing explanation of what the action does.</summary>
   public string Description { get; init; } = "";
 
+  /// <summary>Publisher of a process item; empty when unknown or not applicable.</summary>
+  public string Publisher { get; init; } = "";
+
   /// <summary>File or directory path for file-system items; null otherwise.</summary>
   public string? TargetPath { get; init; }
+
+  /// <summary>Executable file path of a process item to reveal in Explorer; null for non-process items or unknown paths.</summary>
+  public string? OpenPath { get; init; }
 
   /// <summary>Process identifier for process items; 0 otherwise.</summary>
   public int ProcessId { get; init; }

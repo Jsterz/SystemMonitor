@@ -215,9 +215,6 @@ public partial class MainWindow : Window
     Show();
     if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
     Activate();
-    // Briefly force the window forward, then keep the user's Always on top preference.
-    Topmost = true;
-    Topmost = _alwaysOnTop;
     Focus();
   }
 
@@ -294,7 +291,6 @@ public partial class MainWindow : Window
     _minimizeToTrayOnMinimize = settings.MinimizeToTrayOnMinimize;
     _alwaysOnTop = settings.AlwaysOnTop;
     _theme = ThemeCatalog.Normalize(settings.Theme);
-    Topmost = _alwaysOnTop;
     LoadShellIntoPanel();
 
     if (!_positioned)
@@ -355,8 +351,6 @@ public partial class MainWindow : Window
         {
           NativeMethods.SetForegroundWindow(handle);
         }
-        Topmost = true;
-        Topmost = _alwaysOnTop;
       }
       catch
       {
@@ -499,7 +493,6 @@ public partial class MainWindow : Window
     _minimizeToTrayOnMinimize = settings.MinimizeToTrayOnMinimize;
     _alwaysOnTop = settings.AlwaysOnTop;
     _theme = ThemeCatalog.Normalize(settings.Theme);
-    Topmost = _alwaysOnTop;
     LoadShellIntoPanel();
   }
 
@@ -1367,7 +1360,6 @@ public partial class MainWindow : Window
 
     _minimizeToTrayOnMinimize = minimizeToTray;
     _alwaysOnTop = alwaysOnTop;
-    Topmost = _alwaysOnTop;
     SaveShellSettings(SettingsChangeArea.General);
   }
 
@@ -1397,9 +1389,8 @@ public partial class MainWindow : Window
     _minimizeToTrayOnMinimize = false;
     _alwaysOnTop = false;
     _theme = ThemeCatalog.DefaultName;
-    Topmost = false;
 
-    StartupManager.Apply(false);
+    // Startup apply is queued and gated via ResetToDefaults() -> SettingsChangeArea.All (off UI thread, under _startupGate, with revert on error).
     ThemeManager.Apply(_theme);
     LoadShellIntoPanel();
 
@@ -1419,9 +1410,8 @@ public partial class MainWindow : Window
     _minimizeToTrayOnMinimize = false;
     _alwaysOnTop = false;
     _theme = ThemeCatalog.DefaultName;
-    Topmost = false;
 
-    StartupManager.Apply(false);
+    // Startup apply is queued and gated via ResetToDefaults() -> SettingsChangeArea.All (off UI thread, under _startupGate, with revert on error).
     ThemeManager.Apply(_theme);
     LoadShellIntoPanel();
 

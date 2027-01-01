@@ -45,9 +45,9 @@ public sealed class HardwareMonitorService : IDisposable
   private DateTime _lastCpuTempUtc = DateTime.MinValue;
   private bool _cpuTempAvailable;
   private IReadOnlySet<string>? _lastAvailableItems;
-  private double? _lastThermalZoneC;
-  private DateTime _lastThermalZoneAttemptUtc = DateTime.MinValue;
-  private bool _lastThermalZoneSucceeded;
+  private double? _lastFallbackTempC;
+  private DateTime _lastFallbackTempAttemptUtc = DateTime.MinValue;
+  private bool _lastFallbackTempSucceeded;
   private HardwareDiagnostics? _lastDiagnostics;
 
   public HardwareReading Read()
@@ -88,21 +88,40 @@ public sealed class HardwareMonitorService : IDisposable
           UpdateHardware(hardware);
         }
 
-        var cpuTemp = ReadCpuTemperature();
-        var cpuClock = ReadCpuClockMhz();
-        var gpuReadings = _gpus
-            .Select(gpu => new GpuReading(
-                gpu,
-                gpu.Name,
-                ReadGpuUsage(gpu),
-                ReadGpuTemperature(gpu),
-                IsIntegratedGpu(gpu.Name),
-                ReadGpuClockMhz(gpu),
-                ReadGpuVramUsedMb(gpu),
-                ReadGpuVramTotalMb(gpu),
-                ReadGpuFanRpm(gpu),
-                ReadGpuVramTempC(gpu),
-                ReadGpuPowerW(gpu)))
+        // Every sensor was refreshed by UpdateHardware above, so take one
+        // snapshot of each device's sensor tree instead of walking it again
+        // inside every value helper.
+        IReadOnlyList<ISensor> cpuSensors = _cpu is null
+            ? Array.Empty<ISensor>()
+            : EnumerateSensors(_cpu).ToList();
+        // Usage and temperature historically read the hardware's own sensors
+        // (root only), while the remaining helpers walk sub-hardware too, so
+        // keep both snapshots of the same refreshed tree.
+        var gpuSnapshots = _gpus
+            .Select(gpu => (
+                Gpu: gpu,
+                RootSensors: (IReadOnlyList<ISensor>)gpu.Sensors.ToList(),
+                Sensors: (IReadOnlyList<ISensor>)EnumerateSensors(gpu).ToList()))
+            .ToList();
+        var extraSensorLists = _extraHardware
+            .Select(hardware => (IReadOnlyList<ISensor>)EnumerateSensors(hardware).ToList())
+            .ToList();
+
+        var cpuTemp = ReadCpuTemperature(cpuSensors, extraSensorLists);
+        var cpuClock = ReadCpuClockMhz(cpuSensors);
+        var gpuReadings = gpuSnapshots
+            .Select(snapshot => new GpuReading(
+                snapshot.Gpu,
+                snapshot.Gpu.Name,
+                ReadGpuUsage(snapshot.RootSensors),
+                ReadGpuTemperature(snapshot.RootSensors),
+                IsIntegratedGpu(snapshot.Gpu.Name),
+                ReadGpuClockMhz(snapshot.Sensors),
+                ReadGpuVramUsedMb(snapshot.Sensors),
+                ReadGpuVramTotalMb(snapshot.Sensors),
+                ReadGpuFanRpm(snapshot.Sensors),
+                ReadGpuVramTempC(snapshot.Sensors),
+                ReadGpuPowerW(snapshot.Sensors)))
             .ToList();
 
         // _primaryGpu is the external GPU chosen when the sensors opened.
@@ -113,7 +132,7 @@ public sealed class HardwareMonitorService : IDisposable
         var displayed = SelectDisplayedGpu(gpuReadings, preferredIndex);
         gpuReadings = OrderWithDisplayedFirst(gpuReadings, displayed);
 
-        var fanRpm = ReadOverallFanRpm(gpuReadings);
+        var fanRpm = ReadOverallFanRpm(gpuReadings, cpuSensors, extraSensorLists);
         var gpus = gpuReadings
             .Select(g => new GpuStats(
                 g.Name,
@@ -374,29 +393,28 @@ public sealed class HardwareMonitorService : IDisposable
     }
   }
 
-  private double? ReadCpuTemperature()
+  private double? ReadCpuTemperature(
+      IReadOnlyList<ISensor> cpuSensors,
+      IReadOnlyList<IReadOnlyList<ISensor>> extraSensorLists)
   {
-    if (_cpu is not null)
+    var sensors = cpuSensors
+        .Where(s => s.SensorType == SensorType.Temperature && IsValidTemperature(s.Value))
+        .ToList();
+
+    if (sensors.Count > 0)
     {
-      var sensors = EnumerateSensors(_cpu)
-          .Where(s => s.SensorType == SensorType.Temperature && IsValidTemperature(s.Value))
-          .ToList();
+      var best = sensors
+          .OrderByDescending(s => TemperatureScore(s.Name))
+          .First();
 
-      if (sensors.Count > 0)
+      if (best.Value is { } value)
       {
-        var best = sensors
-            .OrderByDescending(s => TemperatureScore(s.Name))
-            .First();
-
-        if (best.Value is { } value)
-        {
-          return RememberCpuTemperature(value);
-        }
+        return RememberCpuTemperature(value);
       }
     }
 
-    var extraSensors = _extraHardware
-        .SelectMany(EnumerateSensors)
+    var extraSensors = extraSensorLists
+        .SelectMany(sensorsForDevice => sensorsForDevice)
         .Where(s => s.SensorType == SensorType.Temperature && IsValidTemperature(s.Value))
         .Where(s =>
             s.Name.Contains("CPU", StringComparison.OrdinalIgnoreCase) ||
@@ -417,7 +435,7 @@ public sealed class HardwareMonitorService : IDisposable
       }
     }
 
-    if (ReadThermalZoneCelsius() is { } wmiValue)
+    if (ReadFallbackCpuTemperatureCelsius() is { } wmiValue)
     {
       return RememberCpuTemperature(wmiValue);
     }
@@ -437,26 +455,26 @@ public sealed class HardwareMonitorService : IDisposable
   /// Reads the ACPI thermal zone fallback, refreshing a successful reading at
   /// most every 2 seconds and retrying failures at most every 60 seconds.
   /// </summary>
-  private double? ReadThermalZoneCelsius()
+  private double? ReadFallbackCpuTemperatureCelsius()
   {
     var now = DateTime.UtcNow;
 
-    if (_lastThermalZoneAttemptUtc != DateTime.MinValue)
+    if (_lastFallbackTempAttemptUtc != DateTime.MinValue)
     {
-      var minInterval = _lastThermalZoneSucceeded
+      var minInterval = _lastFallbackTempSucceeded
           ? TimeSpan.FromSeconds(2)
           : TimeSpan.FromSeconds(60);
 
-      if (now - _lastThermalZoneAttemptUtc < minInterval)
+      if (now - _lastFallbackTempAttemptUtc < minInterval)
       {
-        return _lastThermalZoneSucceeded ? _lastThermalZoneC : null;
+        return _lastFallbackTempSucceeded ? _lastFallbackTempC : null;
       }
     }
 
-    var value = ThermalZoneReader.TryReadCelsius();
-    _lastThermalZoneAttemptUtc = now;
-    _lastThermalZoneSucceeded = value.HasValue;
-    _lastThermalZoneC = value;
+    var value = CpuTemperatureReader.TryReadCelsius();
+    _lastFallbackTempAttemptUtc = now;
+    _lastFallbackTempSucceeded = value.HasValue;
+    _lastFallbackTempC = value;
     return value;
   }
 
@@ -475,9 +493,9 @@ public sealed class HardwareMonitorService : IDisposable
     return null;
   }
 
-  private static double? ReadGpuUsage(IHardware gpu)
+  private static double? ReadGpuUsage(IReadOnlyList<ISensor> gpuSensors)
   {
-    var sensors = gpu.Sensors
+    var sensors = gpuSensors
         .Where(s => s.SensorType == SensorType.Load && s.Value.HasValue)
         .ToList();
 
@@ -495,9 +513,9 @@ public sealed class HardwareMonitorService : IDisposable
     return Math.Clamp(best.Value!.Value, 0.0f, 100.0f);
   }
 
-  private static double? ReadGpuTemperature(IHardware gpu)
+  private static double? ReadGpuTemperature(IReadOnlyList<ISensor> gpuSensors)
   {
-    var sensors = gpu.Sensors
+    var sensors = gpuSensors
         .Where(s => s.SensorType == SensorType.Temperature && IsValidTemperature(s.Value))
         .ToList();
 
@@ -518,34 +536,31 @@ public sealed class HardwareMonitorService : IDisposable
   private static bool IsValidTemperature(float? value) =>
       value.HasValue && value.Value > 1 && value.Value < 150;
 
-  private double? ReadCpuClockMhz()
+  private double? ReadCpuClockMhz(IReadOnlyList<ISensor> cpuSensors)
   {
-    if (_cpu is not null)
-    {
-      var clocks = EnumerateSensors(_cpu)
-          .Where(s => s.SensorType == SensorType.Clock && s.Value is > 200 and < 7000)
-          .ToList();
+    var clocks = cpuSensors
+        .Where(s => s.SensorType == SensorType.Clock && s.Value is > 200 and < 7000)
+        .ToList();
 
-      if (clocks.Count > 0)
-      {
-        // Prefer core/package clocks over bus or memory clocks.
-        var cores = clocks
-            .Where(s =>
-                s.Name.Contains("Core", StringComparison.OrdinalIgnoreCase) ||
-                s.Name.Contains("CPU", StringComparison.OrdinalIgnoreCase) ||
-                s.Name.Contains("Package", StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        var candidates = cores.Count > 0 ? cores : clocks;
-        return candidates.Max(s => (double)s.Value!.Value);
-      }
+    if (clocks.Count > 0)
+    {
+      // Prefer core/package clocks over bus or memory clocks.
+      var cores = clocks
+          .Where(s =>
+              s.Name.Contains("Core", StringComparison.OrdinalIgnoreCase) ||
+              s.Name.Contains("CPU", StringComparison.OrdinalIgnoreCase) ||
+              s.Name.Contains("Package", StringComparison.OrdinalIgnoreCase))
+          .ToList();
+      var candidates = cores.Count > 0 ? cores : clocks;
+      return candidates.Max(s => (double)s.Value!.Value);
     }
 
-    return WindowsCpuClockReader.TryReadMhz();
+    return CpuClockReader.TryReadMhz();
   }
 
-  private static double? ReadGpuClockMhz(IHardware gpu)
+  private static double? ReadGpuClockMhz(IReadOnlyList<ISensor> gpuSensors)
   {
-    var clocks = EnumerateSensors(gpu)
+    var clocks = gpuSensors
         .Where(s => s.SensorType == SensorType.Clock && s.Value is > 50 and < 6000)
         .Where(s => !s.Name.Contains("Memory", StringComparison.OrdinalIgnoreCase) &&
                     !s.Name.Contains("Video", StringComparison.OrdinalIgnoreCase))
@@ -575,9 +590,9 @@ public sealed class HardwareMonitorService : IDisposable
     return name is "MemoryUsed" or "MemoryAvailable" or "MemoryTotal";
   }
 
-  private static double? ReadGpuVramUsedMb(IHardware gpu)
+  private static double? ReadGpuVramUsedMb(IReadOnlyList<ISensor> gpuSensors)
   {
-    var sensors = EnumerateSensors(gpu)
+    var sensors = gpuSensors
         .Where(s => IsMemorySensorType(s.SensorType) && s.Value is >= 0)
         .ToList();
 
@@ -590,9 +605,9 @@ public sealed class HardwareMonitorService : IDisposable
     return used?.Value;
   }
 
-  private static double? ReadGpuVramTotalMb(IHardware gpu)
+  private static double? ReadGpuVramTotalMb(IReadOnlyList<ISensor> gpuSensors)
   {
-    var sensors = EnumerateSensors(gpu)
+    var sensors = gpuSensors
         .Where(s => IsMemorySensorType(s.SensorType) && s.Value is > 0)
         .ToList();
 
@@ -605,9 +620,9 @@ public sealed class HardwareMonitorService : IDisposable
     return total?.Value;
   }
 
-  private static double? ReadGpuVramTempC(IHardware gpu)
+  private static double? ReadGpuVramTempC(IReadOnlyList<ISensor> gpuSensors)
   {
-    var sensor = EnumerateSensors(gpu)
+    var sensor = gpuSensors
         .Where(s => s.SensorType == SensorType.Temperature && IsValidTemperature(s.Value))
         .FirstOrDefault(s =>
             s.Name.Contains("Memory", StringComparison.OrdinalIgnoreCase) ||
@@ -615,9 +630,9 @@ public sealed class HardwareMonitorService : IDisposable
     return sensor?.Value;
   }
 
-  private static double? ReadGpuFanRpm(IHardware gpu)
+  private static double? ReadGpuFanRpm(IReadOnlyList<ISensor> gpuSensors)
   {
-    var fans = EnumerateSensors(gpu)
+    var fans = gpuSensors
         .Where(s => s.SensorType == SensorType.Fan && s.Value is >= 0)
         .Select(s => (double)s.Value!.Value)
         .ToList();
@@ -625,9 +640,9 @@ public sealed class HardwareMonitorService : IDisposable
     return fans.Count > 0 ? fans.Max() : null;
   }
 
-  private static double? ReadGpuPowerW(IHardware gpu)
+  private static double? ReadGpuPowerW(IReadOnlyList<ISensor> gpuSensors)
   {
-    return SelectGpuPowerW(EnumerateSensors(gpu)
+    return SelectGpuPowerW(gpuSensors
         .Where(s => s.SensorType == SensorType.Power)
         .Select(s => (s.Name, s.Value.HasValue ? (double?)s.Value.Value : null)));
   }
@@ -666,20 +681,20 @@ public sealed class HardwareMonitorService : IDisposable
     return candidates[0].Value;
   }
 
-  private double? ReadOverallFanRpm(IReadOnlyList<GpuReading> gpuReadings)
+  private double? ReadOverallFanRpm(
+      IReadOnlyList<GpuReading> gpuReadings,
+      IReadOnlyList<ISensor> cpuSensors,
+      IReadOnlyList<IReadOnlyList<ISensor>> extraSensorLists)
   {
     var fans = new List<double>();
 
-    if (_cpu is not null)
-    {
-      fans.AddRange(EnumerateSensors(_cpu)
-          .Where(s => s.SensorType == SensorType.Fan && s.Value is >= 0)
-          .Select(s => (double)s.Value!.Value));
-    }
+    fans.AddRange(cpuSensors
+        .Where(s => s.SensorType == SensorType.Fan && s.Value is >= 0)
+        .Select(s => (double)s.Value!.Value));
 
-    foreach (var hardware in _extraHardware)
+    foreach (var sensors in extraSensorLists)
     {
-      fans.AddRange(EnumerateSensors(hardware)
+      fans.AddRange(sensors
           .Where(s => s.SensorType == SensorType.Fan && s.Value is >= 0)
           .Select(s => (double)s.Value!.Value));
     }
@@ -899,9 +914,9 @@ public sealed class HardwareMonitorService : IDisposable
     _cpuTempAvailable = false;
     _lastCpuTempC = null;
     _lastCpuTempUtc = DateTime.MinValue;
-    _lastThermalZoneC = null;
-    _lastThermalZoneAttemptUtc = DateTime.MinValue;
-    _lastThermalZoneSucceeded = false;
+    _lastFallbackTempC = null;
+    _lastFallbackTempAttemptUtc = DateTime.MinValue;
+    _lastFallbackTempSucceeded = false;
   }
 
   /// <summary>

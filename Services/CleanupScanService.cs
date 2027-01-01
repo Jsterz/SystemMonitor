@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using SystemMonitor.Models;
 
 namespace SystemMonitor.Services;
@@ -67,6 +69,51 @@ public static class CleanupScanService
     return result;
   }
 
+  /// <summary>
+  /// Removes close-process items that are live children of a running non-shell parent process.
+  /// Non-process items are returned unchanged.
+  /// </summary>
+  internal static IReadOnlyList<CleanupItem> FilterOutChildProcesses(
+      IReadOnlyList<CleanupItem> items,
+      IReadOnlyDictionary<int, int> parentByPid,
+      IReadOnlyDictionary<int, string> namesByPid)
+  {
+    var result = new List<CleanupItem>();
+    if (items is null)
+    {
+      return result;
+    }
+
+    parentByPid ??= new Dictionary<int, int>();
+    namesByPid ??= new Dictionary<int, string>();
+    var runningIds = new HashSet<int>(parentByPid.Keys);
+
+    foreach (var item in items)
+    {
+      if (item is null)
+      {
+        continue;
+      }
+
+      if (item.Kind != CleanupItemKind.CloseProcess)
+      {
+        result.Add(item);
+        continue;
+      }
+
+      int parentPid = parentByPid.TryGetValue(item.ProcessId, out int pid) ? pid : 0;
+      string? parentName = namesByPid.TryGetValue(parentPid, out string? name) ? name : null;
+      if (CleanupProcessPolicy.IsChildProcess(parentPid, parentName, runningIds))
+      {
+        continue;
+      }
+
+      result.Add(item);
+    }
+
+    return result;
+  }
+
   private static CleanupItem Copy(CleanupItem source, CleanupScope scope, long? vramBytes = null)
   {
     return new CleanupItem
@@ -75,7 +122,9 @@ public static class CleanupScanService
       Scope = scope,
       Title = source.Title,
       Description = source.Description,
+      Publisher = source.Publisher,
       TargetPath = source.TargetPath,
+      OpenPath = source.OpenPath,
       ProcessId = source.ProcessId,
       ProcessStartTimeUtc = source.ProcessStartTimeUtc,
       LastWriteTimeUtc = source.LastWriteTimeUtc,
@@ -107,10 +156,17 @@ public static class CleanupScanService
           vram = Array.Empty<CleanupItem>();
         }
 
-        return MergeProcessItems(ram, vram);
+        IReadOnlyList<CleanupItem> merged = MergeProcessItems(ram, vram);
+        return FilterOutChildProcesses(
+            merged,
+            ProcessInfoReader.ReadParentIds(),
+            ProcessInfoReader.ReadProcessNames());
       }
       case CleanupScope.Vram:
-        return VramCleanupScanner.Scan();
+        return FilterOutChildProcesses(
+            VramCleanupScanner.Scan(),
+            ProcessInfoReader.ReadParentIds(),
+            ProcessInfoReader.ReadProcessNames());
       case CleanupScope.Storage:
         return ScanStorage(nowUtc, options);
       case CleanupScope.SystemTray:

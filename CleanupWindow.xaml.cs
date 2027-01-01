@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Input;
 using SystemMonitor.Models;
@@ -50,6 +52,23 @@ public partial class CleanupWindow : Window
   private void Cancel_Click(object sender, RoutedEventArgs e)
   {
     Close();
+  }
+
+  private void OpenPath_Click(object sender, RoutedEventArgs e)
+  {
+    string? path = (sender as FrameworkElement)?.Tag as string;
+    if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+    {
+      return;
+    }
+
+    try
+    {
+      Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+    }
+    catch
+    {
+    }
   }
 
   private void CleanupWindow_PreviewKeyDown(object sender, KeyEventArgs e)

@@ -6,7 +6,7 @@ namespace SystemMonitor.Services;
 /// <summary>
 /// Driver-free CPU clock fallback via Windows power information.
 /// </summary>
-internal static class WindowsCpuClockReader
+internal static class CpuClockReader
 {
   internal static double? TryReadMhz()
   {

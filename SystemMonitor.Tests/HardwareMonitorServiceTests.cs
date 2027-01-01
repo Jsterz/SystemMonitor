@@ -155,7 +155,7 @@ public sealed class HardwareMonitorServiceTests
   [Fact]
   public void ConvertTenthsKelvinToCelsius_ConvertsValidReading()
   {
-    var result = ThermalZoneReader.ConvertTenthsKelvinToCelsius(2981.5);
+    var result = CpuTemperatureReader.ConvertTenthsKelvinToCelsius(2981.5);
 
     Assert.NotNull(result);
     Assert.Equal(25.0, result!.Value, 6);
@@ -164,13 +164,13 @@ public sealed class HardwareMonitorServiceTests
   [Fact]
   public void ConvertTenthsKelvinToCelsius_ReturnsNullWhenTooCold()
   {
-    Assert.Null(ThermalZoneReader.ConvertTenthsKelvinToCelsius(2731.5));
+    Assert.Null(CpuTemperatureReader.ConvertTenthsKelvinToCelsius(2731.5));
   }
 
   [Fact]
   public void ConvertTenthsKelvinToCelsius_ReturnsNullWhenTooHot()
   {
-    Assert.Null(ThermalZoneReader.ConvertTenthsKelvinToCelsius(4241.5));
+    Assert.Null(CpuTemperatureReader.ConvertTenthsKelvinToCelsius(4241.5));
   }
 
   [Theory]
@@ -178,7 +178,7 @@ public sealed class HardwareMonitorServiceTests
   [InlineData(4231.5, 150.0)]
   public void ConvertTenthsKelvinToCelsius_AcceptsInclusiveBounds(double raw, double expected)
   {
-    var result = ThermalZoneReader.ConvertTenthsKelvinToCelsius(raw);
+    var result = CpuTemperatureReader.ConvertTenthsKelvinToCelsius(raw);
 
     Assert.NotNull(result);
     Assert.Equal(expected, result!.Value, 6);

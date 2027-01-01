@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using SystemMonitor.Models;
 
 namespace SystemMonitor.ViewModels;
@@ -11,6 +13,8 @@ public sealed class CleanupViewModel : ObservableObject
   private bool _isScanning;
   private bool _isCleaning;
   private bool _isFinished;
+  private bool _vramOnly;
+  private bool _hasScanSummary;
   private string _statusText = "";
 
   /// <summary>Creates a cleanup view model for the given scope.</summary>
@@ -30,6 +34,28 @@ public sealed class CleanupViewModel : ObservableObject
   /// <summary>The cleanup items found by the scan.</summary>
   public ObservableCollection<CleanupItemViewModel> Items { get; } = new();
 
+  /// <summary>Whether the list is filtered to items holding video memory (VRAM).</summary>
+  public bool VramOnly
+  {
+    get => _vramOnly;
+    set
+    {
+      if (SetProperty(ref _vramOnly, value))
+      {
+        ApplyFilter();
+      }
+    }
+  }
+
+  /// <summary>Items currently shown in the list.</summary>
+  public IEnumerable<CleanupItemViewModel> VisibleItems => Items.Where(i => i.IsVisible);
+
+  /// <summary>Number of items currently shown in the list.</summary>
+  public int VisibleCount => VisibleItems.Count();
+
+  /// <summary>Whether the VRAM-only filter control applies to this scope.</summary>
+  public bool IsVramFilterVisible => Scope == CleanupScope.Ram && !IsFinished;
+
   /// <summary>Dialog title for the scope.</summary>
   public string Title => Scope switch
   {
@@ -44,7 +70,7 @@ public sealed class CleanupViewModel : ObservableObject
   public string Subtitle => Scope switch
   {
     CleanupScope.Ram =>
-        "Lists every running process using 100 MB or more of RAM or holding video memory (VRAM), with its PID. Each entry explains what the program is, where its file is and which program started it. Ticking one and pressing OK ends that process (like Task Manager's End task) and frees both its RAM and VRAM; system processes are never listed.",
+        "Lists top-level programs using 100 MB or more of RAM or holding video memory (VRAM), with their PID; background helpers started by another running app are hidden. Each entry shows the program's purpose and publisher. Ticking one and pressing OK ends that process (like Task Manager's End task) and frees its RAM and VRAM. Use VRAM only to show just programs holding VRAM.",
     CleanupScope.Vram =>
         "Lists every process currently holding dedicated video memory, with its PID, such as local AI models left loaded in VRAM. Ticking one and pressing OK ends that process and frees that VRAM.",
     CleanupScope.Storage =>
@@ -72,14 +98,17 @@ public sealed class CleanupViewModel : ObservableObject
   /// <summary>Number of checked items.</summary>
   public int SelectedCount => Items.Count(i => i.IsChecked);
 
-  /// <summary>Whether all items are checked.</summary>
-  public bool AllChecked => Items.Count > 0 && Items.All(i => i.IsChecked);
+  /// <summary>Whether all visible (or all) items are checked.</summary>
+  public bool AllChecked => ToggleScope.Any() && ToggleScope.All(i => i.IsChecked);
 
   /// <summary>Label for the check-all toggle.</summary>
   public string CheckAllLabel => AllChecked ? "Uncheck all" : "Check all";
 
   /// <summary>Whether the check-all toggle is enabled.</summary>
-  public bool CanToggleAll => !IsBusy && !IsFinished && Items.Count > 0;
+  public bool CanToggleAll => !IsBusy && !IsFinished && ToggleScope.Any();
+
+  /// <summary>The items affected by the check-all toggle.</summary>
+  private IEnumerable<CleanupItemViewModel> ToggleScope => VramOnly ? VisibleItems : Items;
 
   /// <summary>Whether cleanup can be started.</summary>
   public bool CanClean => !IsBusy && !IsFinished && SelectedCount > 0;
@@ -101,6 +130,7 @@ public sealed class CleanupViewModel : ObservableObject
       return;
     }
 
+    _hasScanSummary = false;
     _isScanning = true;
     _statusText = "Scanning…";
     RaiseState();
@@ -116,13 +146,13 @@ public sealed class CleanupViewModel : ObservableObject
         Items.Add(vm);
       }
 
-      _statusText = Items.Count == 0
-          ? "Nothing to clean was found."
-          : $"Found {Items.Count} {(Items.Count == 1 ? "item" : "items")} ({CleanupFormat.FormatBytes(Items.Sum(i => i.Item.SizeBytes + i.Item.VramBytes))}).";
+      _hasScanSummary = true;
+      ApplyFilter();
     }
     catch (Exception ex)
     {
       ClearItems();
+      _hasScanSummary = false;
       _statusText = $"The scan could not be completed: {ex.Message}";
       _isFinished = true;
     }
@@ -142,7 +172,7 @@ public sealed class CleanupViewModel : ObservableObject
     }
 
     var check = !AllChecked;
-    foreach (var item in Items)
+    foreach (var item in ToggleScope.ToList())
     {
       item.IsChecked = check;
     }
@@ -159,6 +189,7 @@ public sealed class CleanupViewModel : ObservableObject
     }
 
     var selected = Items.Where(i => i.IsChecked).Select(i => i.Item).ToList();
+    _hasScanSummary = false;
     _isCleaning = true;
     _statusText = "Cleaning…";
     RaiseState();
@@ -187,6 +218,8 @@ public sealed class CleanupViewModel : ObservableObject
             Items.Add(vm);
           }
 
+          _hasScanSummary = true;
+          ApplyFilter();
           rescanned = true;
         }
         catch
@@ -196,6 +229,7 @@ public sealed class CleanupViewModel : ObservableObject
       }
 
       _isFinished = true;
+      _hasScanSummary = false;
       _statusText = BuildResultText(result);
       if (rescanned && Items.Count > 0)
       {
@@ -205,6 +239,7 @@ public sealed class CleanupViewModel : ObservableObject
     catch (Exception ex)
     {
       _isFinished = true;
+      _hasScanSummary = false;
       _statusText = $"The cleanup could not be completed: {ex.Message}";
     }
     finally
@@ -237,6 +272,40 @@ public sealed class CleanupViewModel : ObservableObject
     return string.Join(" ", parts);
   }
 
+  private void ApplyFilter()
+  {
+    foreach (var vm in Items)
+    {
+      var visible = !VramOnly || vm.HasVram;
+      vm.IsVisible = visible;
+      if (!visible && vm.IsChecked)
+      {
+        vm.IsChecked = false;
+      }
+    }
+
+    if (_hasScanSummary)
+    {
+      UpdateFoundStatusText();
+    }
+
+    RaiseState();
+  }
+
+  private void UpdateFoundStatusText()
+  {
+    if (VramOnly && Items.Count > 0)
+    {
+      _statusText =
+          $"Showing {VisibleCount} of {Items.Count} items ({CleanupFormat.FormatBytes(VisibleItems.Sum(i => i.Item.SizeBytes + i.Item.VramBytes))}).";
+      return;
+    }
+
+    _statusText = Items.Count == 0
+        ? "Nothing to clean was found."
+        : $"Found {Items.Count} {(Items.Count == 1 ? "item" : "items")} ({CleanupFormat.FormatBytes(Items.Sum(i => i.Item.SizeBytes + i.Item.VramBytes))}).";
+  }
+
   private void ClearItems()
   {
     foreach (var vm in Items)
@@ -253,6 +322,9 @@ public sealed class CleanupViewModel : ObservableObject
     OnPropertyChanged(nameof(IsCleaning));
     OnPropertyChanged(nameof(IsFinished));
     OnPropertyChanged(nameof(IsBusy));
+    OnPropertyChanged(nameof(IsVramFilterVisible));
+    OnPropertyChanged(nameof(VisibleItems));
+    OnPropertyChanged(nameof(VisibleCount));
     OnPropertyChanged(nameof(StatusText));
     OnPropertyChanged(nameof(SelectedCount));
     OnPropertyChanged(nameof(AllChecked));

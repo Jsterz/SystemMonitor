@@ -6,7 +6,7 @@ namespace SystemMonitor.Services;
 /// <summary>
 /// Fallback CPU temperature source via the ACPI thermal zone WMI provider.
 /// </summary>
-internal static class ThermalZoneReader
+internal static class CpuTemperatureReader
 {
   internal static double? ConvertTenthsKelvinToCelsius(double raw)
   {

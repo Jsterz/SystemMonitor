@@ -98,6 +98,31 @@ public static class ShortcutCleanupScanner
           continue;
         }
 
+        // Skip shell namespace paths (e.g. "::{GUID}"), which are not filesystem paths.
+        if (target.StartsWith("::", StringComparison.Ordinal))
+        {
+          continue;
+        }
+
+        // Skip URIs that are not file paths (e.g. https://, steam://, shell:).
+        if (Uri.TryCreate(target, UriKind.Absolute, out var targetUri) && !targetUri.IsFile)
+        {
+          continue;
+        }
+
+        // Resolve relative targets against the shortcut's own folder.
+        if (!Path.IsPathRooted(target))
+        {
+          try
+          {
+            target = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file) ?? string.Empty, target));
+          }
+          catch
+          {
+            continue;
+          }
+        }
+
         bool targetExists;
         try
         {

@@ -161,6 +161,7 @@ public partial class OverlayWindow : Window
         StringComparison.OrdinalIgnoreCase);
 
     _settings = settings.Clone();
+    Topmost = _settings.AlwaysOnTop;
     RootBorder.BorderThickness = new Thickness(_settings.OverlayBorderThickness);
 
     if (needsPalette)
@@ -855,7 +856,7 @@ public partial class OverlayWindow : Window
 
   private void KeepTopmost()
   {
-    if (!IsVisible)
+    if (!IsVisible || !_settings.AlwaysOnTop)
     {
       return;
     }

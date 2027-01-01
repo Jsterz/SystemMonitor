@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace SystemMonitor.Services;
 
@@ -14,11 +15,12 @@ public sealed record ProcessFacts(
     int ParentProcessId = 0,
     bool HasWindow = false);
 
-/// <summary>Builds plain-language descriptions of what a process is and whether closing it is safe.</summary>
+/// <summary>Separate process purpose and publisher text for display.</summary>
+public sealed record ProcessDescriptionParts(string Purpose, string? Publisher);
+
+/// <summary>Builds plain-language descriptions of what a process is and who publishes it.</summary>
 public static class ProcessDescription
 {
-  private const string UnknownLocation = "File: could not be read (the process may be elevated or protected).";
-
   private static readonly Dictionary<string, string> KnownPurposes = new(StringComparer.OrdinalIgnoreCase)
   {
     ["firefox"] = "Web browser (Mozilla Firefox)",
@@ -52,6 +54,23 @@ public static class ProcessDescription
     ["onedrive"] = "Microsoft OneDrive, file sync",
   };
 
+  private static readonly HashSet<string> UninformativeDescriptions = new(StringComparer.OrdinalIgnoreCase)
+  {
+    "bun",
+    "node",
+    "node.js",
+    "electron",
+    "deno",
+    "dotnet",
+    ".net",
+    "java",
+    "runtime",
+    "unknown",
+    "program",
+    "application",
+    "app",
+  };
+
   /// <summary>Returns the catalog purpose for a process name, or null when unknown.</summary>
   internal static string? KnownPurpose(string? processName)
   {
@@ -69,75 +88,96 @@ public static class ProcessDescription
     return KnownPurposes.TryGetValue(key, out string? purpose) ? purpose : null;
   }
 
-  /// <summary>Describes a process in plain language. Never returns null or empty.</summary>
-  public static string Describe(ProcessFacts facts)
+  /// <summary>Returns the process purpose and publisher as separate parts. Purpose is never null or empty.</summary>
+  public static ProcessDescriptionParts DescribeParts(ProcessFacts facts)
   {
     ArgumentNullException.ThrowIfNull(facts);
 
-    var parts = new List<string>(5);
-    string? purpose = KnownPurpose(facts.Name);
-    string? fileDescription = Clean(facts.FileDescription);
-    string? company = Clean(facts.CompanyName);
-    string? path = Clean(facts.ExecutablePath);
-    string? parent = Clean(facts.ParentName);
-    bool hasParent = facts.ParentProcessId > 4;
+    string purposeText = KnownPurpose(facts.Name)
+        ?? UsefulFileDescription(facts)
+        ?? EstimatePurpose(facts);
+    string? publisher = Clean(facts.CompanyName);
 
-    // 1. Purpose
-    if (purpose is not null)
+    if (publisher is not null && publisher.Equals(purposeText, StringComparison.OrdinalIgnoreCase))
     {
-      parts.Add(purpose + ".");
-    }
-    else if (fileDescription is not null)
-    {
-      parts.Add(fileDescription + ".");
-    }
-    else
-    {
-      parts.Add($"Unknown program: System Monitor has no description for \"{facts.Name}\".");
+      publisher = null;
     }
 
-    // 2. Publisher
-    if (company is not null)
-    {
-      parts.Add($"Publisher: {company}.");
-    }
-
-    // 3. Location
-    parts.Add(path is not null ? $"File: {path}." : UnknownLocation);
-
-    // 4. Origin
-    if (hasParent)
-    {
-      parts.Add(parent is not null
-          ? $"Started by {parent} (PID {facts.ParentProcessId})."
-          : $"Started by PID {facts.ParentProcessId}.");
-    }
-
-    // 5. Safety
-    if (facts.HasWindow)
-    {
-      parts.Add("It has a window, so closing it is like closing that window — save your work first.");
-    }
-    else if (hasParent && parent is not null
-        && !IsShellParent(parent))
-    {
-      parts.Add($"It is a background helper started by {parent}; closing it may stop part of that program.");
-    }
-    else if (purpose is null)
-    {
-      parts.Add("It is an unknown background process: closing it is usually safe, but a program that depends on it may stop working.");
-    }
-    else
-    {
-      parts.Add("It runs in the background; closing it is usually safe, but a feature you are using may stop.");
-    }
-
-    return string.Join(" ", parts);
+    return new ProcessDescriptionParts(purposeText, publisher);
   }
 
-  private static bool IsShellParent(string parentName) =>
-      string.Equals(parentName, "explorer", StringComparison.OrdinalIgnoreCase)
-      || string.Equals(parentName, "services", StringComparison.OrdinalIgnoreCase);
+  /// <summary>Describes a process purpose and publisher on one short line. Never returns null or empty.</summary>
+  public static string Describe(ProcessFacts facts)
+  {
+    var parts = DescribeParts(facts);
+    return parts.Publisher is null
+        ? $"{parts.Purpose}."
+        : $"{parts.Purpose}. Publisher: {parts.Publisher}.";
+  }
+
+  private static string? UsefulFileDescription(ProcessFacts facts)
+  {
+    string? description = Clean(facts.FileDescription);
+    if (description is null || UninformativeDescriptions.Contains(description))
+    {
+      return null;
+    }
+
+    string? name = Clean(facts.Name);
+    if (name is not null &&
+        name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+    {
+      name = name[..^4];
+    }
+
+    if (name is not null && description.Equals(name, StringComparison.OrdinalIgnoreCase))
+    {
+      return null;
+    }
+
+    return description;
+  }
+
+  private static string EstimatePurpose(ProcessFacts facts)
+  {
+    string name = facts.Name.Trim();
+    if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+    {
+      name = name[..^4];
+    }
+
+    string lower = name.ToLowerInvariant();
+    if (lower is "opencode-cli" or "opencode")
+    {
+      return "Assumed command-line AI coding assistant (OpenCode), estimated from its name";
+    }
+
+    if (lower.EndsWith("-cli", StringComparison.Ordinal) ||
+        lower.EndsWith("_cli", StringComparison.Ordinal) ||
+        lower == "cli")
+    {
+      string stem = lower == "cli"
+          ? "the command line"
+          : $"for {DisplayName(name[..^4])}";
+      return $"Assumed command-line tool {stem}, estimated from its name";
+    }
+
+    string display = DisplayName(name);
+    return facts.HasWindow
+        ? $"Assumed desktop app ({display}), estimated from its name"
+        : $"Assumed background helper or service ({display}), estimated from its name";
+  }
+
+  private static string DisplayName(string name)
+  {
+    string spaced = new string(name.Select(c => c is '-' or '_' ? ' ' : c).ToArray()).Trim();
+    if (spaced.Length == 0)
+    {
+      return name;
+    }
+
+    return char.ToUpperInvariant(spaced[0]) + spaced[1..];
+  }
 
   private static string? Clean(string? value)
   {

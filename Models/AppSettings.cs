@@ -136,7 +136,7 @@ public sealed class AppSettings
   /// </summary>
   public bool MinimizeToTrayOnMinimize { get; set; }
 
-  /// <summary>When true, the settings window stays above other windows.</summary>
+  /// <summary>When true, the overlay stays above other windows.</summary>
   public bool AlwaysOnTop { get; set; }
 
   /// <summary>
