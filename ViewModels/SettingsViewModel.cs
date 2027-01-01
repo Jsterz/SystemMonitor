@@ -7,6 +7,13 @@ using SystemMonitor.Services;
 
 namespace SystemMonitor.ViewModels;
 
+public enum SettingsSaveState
+{
+  Saved,
+  Saving,
+  NotSaved
+}
+
 public sealed class SettingsViewModel : ObservableObject
 {
   private MonitorOption? _selectedMonitor;
@@ -45,7 +52,9 @@ public sealed class SettingsViewModel : ObservableObject
   private string _requestedMonitorDeviceName = string.Empty;
   private string _requestedDataMonitorDeviceName = string.Empty;
 
-  private string? _errorMessage;
+  private string? _noticeMessage;
+  private string? _saveErrorMessage;
+  private SettingsSaveState _saveState = SettingsSaveState.Saved;
   private string _hardwareStatus = "Starting hardware sensors…";
   private string _fpsStatus = "Starting FPS capture…";
   private string _cpuLiveText = "CPU  --";
@@ -1435,17 +1444,72 @@ public sealed class SettingsViewModel : ObservableObject
 
   public string? ErrorMessage
   {
-    get => _errorMessage;
+    get => _saveErrorMessage ?? _noticeMessage;
     set
     {
-      if (SetProperty(ref _errorMessage, value))
+      if (!string.Equals(_noticeMessage, value, StringComparison.Ordinal))
       {
+        _noticeMessage = value;
+        OnPropertyChanged(nameof(ErrorMessage));
         OnPropertyChanged(nameof(HasError));
       }
     }
   }
 
   public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
+
+  public SettingsSaveState SaveState
+  {
+    get => _saveState;
+    private set
+    {
+      if (SetProperty(ref _saveState, value))
+      {
+        OnPropertyChanged(nameof(SaveStatusText));
+        OnPropertyChanged(nameof(HasSaveError));
+      }
+    }
+  }
+
+  public string SaveStatusText => SaveState switch
+  {
+    SettingsSaveState.Saving => "Saving changes…",
+    SettingsSaveState.NotSaved => "✕ Changes are not saved",
+    _ => "✓ Changes are saved automatically."
+  };
+
+  public bool HasSaveError => SaveState == SettingsSaveState.NotSaved;
+
+  public void SetSavePending()
+  {
+    SaveState = SettingsSaveState.Saving;
+    _saveErrorMessage = null;
+    NotifySaveStateChanged();
+  }
+
+  public void SetSaveSucceeded()
+  {
+    SaveState = SettingsSaveState.Saved;
+    _saveErrorMessage = null;
+    NotifySaveStateChanged();
+  }
+
+  public void SetSaveFailed(string? message)
+  {
+    SaveState = SettingsSaveState.NotSaved;
+    _saveErrorMessage = !string.IsNullOrWhiteSpace(message)
+        ? message
+        : "Settings could not be saved and will only apply for this session.";
+    NotifySaveStateChanged();
+  }
+
+  private void NotifySaveStateChanged()
+  {
+    OnPropertyChanged(nameof(SaveStatusText));
+    OnPropertyChanged(nameof(HasSaveError));
+    OnPropertyChanged(nameof(ErrorMessage));
+    OnPropertyChanged(nameof(HasError));
+  }
 
   public string HardwareStatus
   {
@@ -2248,9 +2312,6 @@ public sealed class SettingsViewModel : ObservableObject
       // Remember the saved device names before touching the selections:
       // with the monitor list still empty (cold start) the selections
       // become null and the async fill reconciles against these.
-      _requestedMonitorDeviceName = settings.MonitorDeviceName;
-      _requestedDataMonitorDeviceName = settings.DataMonitorDeviceName;
-
       SelectedMonitor = Monitors.FirstOrDefault(m =>
                            string.Equals(m.DeviceName, settings.MonitorDeviceName, StringComparison.OrdinalIgnoreCase))
                        ?? Monitors.FirstOrDefault(m => m.IsPrimary)
@@ -2259,6 +2320,9 @@ public sealed class SettingsViewModel : ObservableObject
       SelectedDataMonitor = DataMonitors.FirstOrDefault(m =>
                                string.Equals(m.DeviceName, settings.DataMonitorDeviceName, StringComparison.OrdinalIgnoreCase))
                            ?? DataMonitors.FirstOrDefault();
+
+      _requestedMonitorDeviceName = settings.MonitorDeviceName;
+      _requestedDataMonitorDeviceName = settings.DataMonitorDeviceName;
 
       SelectedCorner = Corners.FirstOrDefault(c => c.Value == settings.OverlayCorner) ?? Corners[0];
       _customX = settings.OverlayCustomX;
@@ -2297,8 +2361,8 @@ public sealed class SettingsViewModel : ObservableObject
   }
   public AppSettings ToSettings() => new()
   {
-    MonitorDeviceName = SelectedMonitor?.DeviceName ?? string.Empty,
-    DataMonitorDeviceName = SelectedDataMonitor?.DeviceName ?? string.Empty,
+    MonitorDeviceName = SelectedMonitor?.DeviceName ?? _requestedMonitorDeviceName,
+    DataMonitorDeviceName = SelectedDataMonitor?.DeviceName ?? _requestedDataMonitorDeviceName,
     OverlayCorner = SelectedCorner.Value,
     OverlayCustomX = _customX,
     OverlayCustomY = _customY,

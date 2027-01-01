@@ -12,6 +12,7 @@ TestResults/
 # Local app settings stored next to the executable (machine-specific)
 SystemMonitor.json
 SystemMonitor.json.corrupt-*.bak
+cleanup-idle.json
 
 # Local-only test project (not needed to build or run the app)
 /SystemMonitor.Tests/

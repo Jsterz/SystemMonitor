@@ -38,11 +38,13 @@ See [docs/overlay-metrics.md](docs/overlay-metrics.md) for the full survey of ov
 | Cycle position | `Ctrl + Shift + 3` |
 | Move a Custom overlay | `Ctrl + Shift` + drag |
 
-To change one: open Settings, click the shortcut box, press the keys. Every hotkey needs at least one modifier (`Ctrl`, `Alt`, `Shift`, `Win`). Invalid or duplicate bindings are repaired on load.
+To change one: open Settings, click the shortcut box, press the keys. Every hotkey needs at least one modifier (`Ctrl`, `Alt`, `Shift`, `Win`). Invalid or duplicate bindings are repaired on load. If a saved hotkey is already in use when the app starts, the default shortcut is used for that session only (and reported in Settings) without overwriting the saved binding on disk; if that default fallback shortcut is also already in use, no shortcut is registered and a notice is shown.
 
 ## Settings
 
-Open Settings from the tray icon. Changes are saved as you make them.
+Open Settings from the tray icon. Changes apply immediately and are written automatically to `SystemMonitor.json` next to the executable (the runtime folder), so settings travel with a copy of the .exe. Slider and colour bursts are debounced (~0.6 s) into one write, while hotkey changes are saved immediately. The indicator at the bottom right shows `Saving changes…`, `✓ Changes are saved automatically.`, or `✕ Changes are not saved`; a failed write shows the error reason in the warning banner, which stays visible when reopening Settings until a save succeeds.
+
+When the app starts and no `SystemMonitor.json` exists yet next to the executable, an existing `%LOCALAPPDATA%\SystemMonitor\settings.json` or `%APPDATA%\SystemMonitor\settings.json` is moved there. Everything the app creates for itself lives in that same runtime folder — settings, their `.bak` backups and `.tmp` writes, and the cleanup tracker's `cleanup-idle.json` — and the app writes no log files elsewhere. (Clean up still scans the user folders it exists to clean.) At startup, an unparseable file is backed up to `SystemMonitor.json.corrupt-<timestamp>.bak` and a notice is shown; an unreadable or locked file is left untouched and never overwritten at startup, and defaults are never auto-saved over a failed load.
 
 - **General**: overlay on start, start minimized, start with Windows, close-to-tray, refresh interval slider (0.2 to 2 s in 0.1 s steps)
 - **Overlay**: display, data source, position, opacity

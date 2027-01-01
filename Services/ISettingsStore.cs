@@ -12,8 +12,18 @@ public interface ISettingsStore
 {
   bool Exists { get; }
 
-  AppSettings Load();
+  /// <summary>
+  /// Loads the persisted settings, reporting how they were obtained:
+  /// <c>Missing</c> (first run, defaults), <c>Loaded</c>,
+  /// <c>CorruptRecovered</c> (backup attempted, defaults returned) or
+  /// <c>Failed</c> (file unreadable, left untouched, defaults returned).
+  /// </summary>
+  SettingsLoadResult Load();
 
-  /// <summary>Writes atomically; false when the write failed (in-memory values still apply).</summary>
-  bool Save(AppSettings settings);
+  /// <summary>
+  /// Writes atomically (temp file, flush, then replace) and returns
+  /// <c>IsSaved=false</c> with <c>Error</c> when the write fails. The
+  /// in-memory values still apply for this session.
+  /// </summary>
+  SettingsSaveResult Save(AppSettings settings);
 }

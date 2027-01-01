@@ -12,35 +12,41 @@ public sealed class SettingsService : ISettingsStore
     Converters = { new LenientEnumConverter<OverlayCorner>() }
   };
 
-  private static readonly string ApplicationDirectory = ResolveApplicationDirectory();
-
-  // Settings live next to the executable (SystemMonitor.json in the
-  // runtime directory) so the setup is portable and easy to find/edit:
-  // copy the folder, or the .json with the .exe. Existing files from the
+  // Settings always live in the runtime folder (see RuntimeFolder):
+  // created, used, and backed up there only. Existing files from the
   // previous per-user locations are migrated here on first run (see
   // MigrateLegacySettings).
-  internal static readonly string DefaultSettingsPath = Path.Combine(
-      ApplicationDirectory,
-      "SystemMonitor.json");
+  internal static readonly string DefaultSettingsPath =
+      RuntimeFolder.GetFilePath("SystemMonitor.json");
 
-  private static readonly string LocalSettingsPath = Path.Combine(
+  private static readonly string LegacyLocalSettingsPath = Path.Combine(
       Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
       "SystemMonitor",
       "settings.json");
 
-  private static readonly string LegacySettingsPath = Path.Combine(
+  private static readonly string LegacyRoamingSettingsPath = Path.Combine(
       Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
       "SystemMonitor",
       "settings.json");
 
+  private readonly string[] _legacySettingsPaths;
+
   public SettingsService()
-      : this(DefaultSettingsPath)
+      : this(DefaultSettingsPath, LegacyLocalSettingsPath, LegacyRoamingSettingsPath)
   {
   }
 
   internal SettingsService(string settingsPath)
+      : this(settingsPath, Array.Empty<string>())
+  {
+  }
+
+  internal SettingsService(string settingsPath, params string[] legacySettingsPaths)
   {
     SettingsPath = settingsPath;
+    _legacySettingsPaths = (legacySettingsPaths ?? Array.Empty<string>())
+        .Where(path => !string.IsNullOrWhiteSpace(path))
+        .ToArray();
   }
 
   public string SettingsPath { get; }
@@ -54,125 +60,165 @@ public sealed class SettingsService : ISettingsStore
     }
   }
 
-  public AppSettings Load()
+  public SettingsLoadResult Load()
   {
+    MigrateLegacySettings();
+
+    if (!File.Exists(SettingsPath))
+    {
+      return new SettingsLoadResult(new AppSettings(), SettingsLoadStatus.Missing);
+    }
+
     try
     {
-      MigrateLegacySettings();
-
-      if (!File.Exists(SettingsPath))
-      {
-        return new AppSettings();
-      }
-
       var json = File.ReadAllText(SettingsPath);
       var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
       settings.Normalize();
-      return settings;
+      return new SettingsLoadResult(settings, SettingsLoadStatus.Loaded);
     }
-    catch (Exception)
+    catch (JsonException)
     {
-      // The file could not be parsed (truncated write, stray edit). Park it
-      // next to itself before falling back to defaults so the user's data
-      // is never silently destroyed.
-      try
-      {
-        if (File.Exists(SettingsPath))
-        {
-          BackupCorruptSettings();
-        }
-      }
-      catch (Exception)
-      {
-        // A failed backup must not block startup with defaults.
-      }
-
-      return new AppSettings();
+      return RecoverCorruptSettings();
+    }
+    catch (NotSupportedException)
+    {
+      return RecoverCorruptSettings();
+    }
+    catch (Exception ex)
+    {
+      // The file exists but could not be read (locked, denied, IO error).
+      // Leave it exactly as-is: this is not corruption, and renaming or
+      // rewriting it could lose data.
+      return new SettingsLoadResult(
+          new AppSettings(),
+          SettingsLoadStatus.Failed,
+          $"Settings at \"{SettingsPath}\" could not be read: {ex.Message}");
     }
   }
 
   /// <summary>
-  /// Writes settings to the .json file. Returns false when the write
-  /// failed so callers can surface it; the in-memory values remain in
-  /// effect for this session regardless.
+  /// Parks an unparseable settings file beside itself, then returns
+  /// defaults. A failed backup never changes the outcome.
   /// </summary>
-  public bool Save(AppSettings settings)
+  private SettingsLoadResult RecoverCorruptSettings()
   {
+    var backupPath = BackupCorruptSettings();
+
+    var message = backupPath is null
+        ? $"Settings at \"{SettingsPath}\" could not be parsed and no backup could be written; defaults were loaded."
+        : $"Settings at \"{SettingsPath}\" could not be parsed. The file was backed up to \"{backupPath}\"; defaults were loaded.";
+
+    return new SettingsLoadResult(new AppSettings(), SettingsLoadStatus.CorruptRecovered, message);
+  }
+
+  /// <summary>
+  /// Writes settings atomically: the JSON goes to a unique sibling temp
+  /// file that is flushed to disk, then replaces the destination in one
+  /// move. A failure leaves any existing settings file untouched and is
+  /// reported through <see cref="SettingsSaveResult"/>; the in-memory
+  /// values remain in effect for this session regardless.
+  /// </summary>
+  public SettingsSaveResult Save(AppSettings settings)
+  {
+    var tempPath = SettingsPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+
     try
     {
-      var directory = Path.GetDirectoryName(SettingsPath)!;
-      Directory.CreateDirectory(directory);
+      var directory = Path.GetDirectoryName(SettingsPath);
+      if (!string.IsNullOrEmpty(directory))
+      {
+        Directory.CreateDirectory(directory);
+      }
 
       var json = JsonSerializer.Serialize(settings, JsonOptions);
-      File.WriteAllText(SettingsPath, json);
-      return true;
+
+      using (var stream = new FileStream(
+          tempPath,
+          FileMode.CreateNew,
+          FileAccess.Write,
+          FileShare.None))
+      using (var writer = new StreamWriter(stream))
+      {
+        writer.Write(json);
+        writer.Flush();
+        stream.Flush(flushToDisk: true);
+      }
+
+      File.Move(tempPath, SettingsPath, overwrite: true);
+      return SettingsSaveResult.Success;
     }
-    catch (Exception)
+    catch (Exception ex)
     {
-      // Settings are optional; keep running with the values already in memory.
-      return false;
+      // Settings are optional; keep running with the values already in
+      // memory. Only the temp file is removed — an existing destination
+      // file is never deleted.
+      try
+      {
+        if (File.Exists(tempPath))
+        {
+          File.Delete(tempPath);
+        }
+      }
+      catch (Exception)
+      {
+        // Best effort: a stray temp file must not mask the save failure.
+      }
+
+      return SettingsSaveResult.Failure("Settings could not be saved: " + ex.Message);
     }
   }
 
   /// <summary>
   /// Copies an unparseable settings file to a timestamped
-  /// <c>.corrupt-&lt;timestamp&gt;.bak</c> sibling. A previous recovery copy
-  /// is never overwritten: repeated failures within the same second fall
-  /// back to a counter suffix.
+  /// <c>.corrupt-&lt;timestamp&gt;.bak</c> sibling and returns the backup
+  /// path. A previous recovery copy is never overwritten: repeated failures
+  /// within the same second fall back to a counter suffix. Returns
+  /// <c>null</c> when no backup could be written.
   /// </summary>
-  private void BackupCorruptSettings()
+  private string? BackupCorruptSettings()
   {
     var timestamp = DateTime.Now.ToString("yyyyMMddHHmmss");
 
-    for (var attempt = 0; attempt < 100; attempt++)
+    try
     {
-      var candidate = attempt == 0
-          ? SettingsPath + ".corrupt-" + timestamp + ".bak"
-          : SettingsPath + ".corrupt-" + timestamp + "-" + attempt + ".bak";
-
-      if (File.Exists(candidate))
+      if (!File.Exists(SettingsPath))
       {
-        continue;
+        return null;
       }
 
-      File.Copy(SettingsPath, candidate, overwrite: false);
-      return;
-    }
-  }
-
-  private static string ResolveApplicationDirectory()
-  {
-    var processPath = Environment.ProcessPath;
-
-    // For a single-file Release build, ProcessPath is the real executable.
-    // When launched as `dotnet SystemMonitor.dll`, fall back to the app folder.
-    if (!string.IsNullOrWhiteSpace(processPath) &&
-        !string.Equals(
-            Path.GetFileNameWithoutExtension(processPath),
-            "dotnet",
-            StringComparison.OrdinalIgnoreCase))
-    {
-      var directory = Path.GetDirectoryName(processPath);
-      if (!string.IsNullOrWhiteSpace(directory))
+      for (var attempt = 0; attempt < 100; attempt++)
       {
-        return directory;
+        var candidate = attempt == 0
+            ? SettingsPath + ".corrupt-" + timestamp + ".bak"
+            : SettingsPath + ".corrupt-" + timestamp + "-" + attempt + ".bak";
+
+        if (File.Exists(candidate))
+        {
+          continue;
+        }
+
+        File.Copy(SettingsPath, candidate, overwrite: false);
+        return candidate;
       }
     }
+    catch (Exception)
+    {
+      // A failed backup must not block startup with defaults.
+    }
 
-    return AppContext.BaseDirectory;
+    return null;
   }
 
   private void MigrateLegacySettings()
   {
-    // Only the real per-user file migrates; a redirected path (tests) must
-    // never move the user's actual settings.
-    if (!string.Equals(SettingsPath, DefaultSettingsPath, StringComparison.OrdinalIgnoreCase) ||
-        File.Exists(SettingsPath))
+    // An existing destination is never overwritten, and a redirected path
+    // (tests) has no legacy sources, so the user's real files stay put.
+    if (File.Exists(SettingsPath) || _legacySettingsPaths.Length == 0)
     {
       return;
     }
 
-    foreach (var source in new[] { LocalSettingsPath, LegacySettingsPath })
+    foreach (var source in _legacySettingsPaths)
     {
       try
       {
@@ -181,8 +227,15 @@ public sealed class SettingsService : ISettingsStore
           continue;
         }
 
-        Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-        File.Move(source, SettingsPath);
+        var directory = Path.GetDirectoryName(SettingsPath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+          Directory.CreateDirectory(directory);
+        }
+
+        // Move never overwrites an existing destination; one that appeared
+        // in the meantime fails and leaves the source untouched.
+        File.Move(source, SettingsPath, overwrite: false);
         return;
       }
       catch (Exception)

@@ -482,6 +482,12 @@ public partial class MainWindow : Window
   /// <summary>Shows a non-fatal settings message (e.g. a failed background save) in the settings panel.</summary>
   public void ShowSettingsError(string? message) => _viewModel.ErrorMessage = message;
 
+  public void ShowSaving() => _viewModel.SetSavePending();
+
+  public void ShowSaved() => _viewModel.SetSaveSucceeded();
+
+  public void ShowSaveFailed(string? message) => _viewModel.SetSaveFailed(message);
+
   /// <summary>
   /// Restores the whole view model from the app's live settings after a
   /// failed apply, without raising a settings change: no re-apply runs and

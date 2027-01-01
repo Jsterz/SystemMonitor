@@ -135,6 +135,10 @@ public static class PrerequisiteService
       {
         FileName = "winget",
         Arguments = BuildArguments(action),
+        // Run inside the runtime folder, never the inherited current
+        // directory, so anything winget drops relative to its working
+        // directory lands beside the app.
+        WorkingDirectory = RuntimeFolder.DirectoryPath,
         UseShellExecute = false,
         CreateNoWindow = true,
         RedirectStandardOutput = true,

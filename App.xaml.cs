@@ -45,6 +45,8 @@ public partial class App : Application
   private bool _reportingDispatcherError;
   private bool _isApplyingSettings;
   private DispatcherTimer? _persistTimer;
+  private string? _loadNotice;
+  private string? _hotkeyNotice;
   private SystemSnapshot? _lastSnapshot;
   private readonly SemaphoreSlim _startupGate = new(1, 1);
   private int _pendingStartupUpdates;
@@ -81,9 +83,21 @@ public partial class App : Application
     try
     {
       _settingsService = new SettingsService();
-      var firstRun = !_settingsService.Exists;
+      var loaded = _settingsService.Load();
+      var firstRun = loaded.Status == SettingsLoadStatus.Missing;
 
-      _settings = _settingsService.Load();
+      _loadNotice = loaded.Status switch
+      {
+        SettingsLoadStatus.Failed => string.IsNullOrWhiteSpace(loaded.Message)
+            ? "The existing settings file could not be read and was not overwritten; defaults are in use for this session."
+            : loaded.Message + " The existing file was not overwritten; defaults are in use for this session.",
+        SettingsLoadStatus.CorruptRecovered => string.IsNullOrWhiteSpace(loaded.Message)
+            ? "The settings file was corrupt and defaults were loaded."
+            : loaded.Message,
+        _ => null
+      };
+
+      _settings = loaded.Settings;
 
       // Apply the saved theme before any window is created so the first frame
       // uses the right palette and title-bar shade.
@@ -156,36 +170,26 @@ public partial class App : Application
           currentSettings.HotkeyModifiers,
           currentSettings.HotkeyVirtualKey,
           HotkeyDefaults.Modifiers,
-          HotkeyDefaults.VirtualKey,
-          (modifiers, virtualKey) =>
-          {
-            currentSettings.HotkeyModifiers = modifiers;
-            currentSettings.HotkeyVirtualKey = virtualKey;
-          });
+          HotkeyDefaults.VirtualKey);
 
       RegisterHotkeyWithFallback(
           HotkeyService.SwitchMonitorId,
           currentSettings.MonitorHotkeyModifiers,
           currentSettings.MonitorHotkeyVirtualKey,
           HotkeyDefaults.MonitorSwitchModifiers,
-          HotkeyDefaults.MonitorSwitchVirtualKey,
-          (modifiers, virtualKey) =>
-          {
-            currentSettings.MonitorHotkeyModifiers = modifiers;
-            currentSettings.MonitorHotkeyVirtualKey = virtualKey;
-          });
+          HotkeyDefaults.MonitorSwitchVirtualKey);
 
       RegisterHotkeyWithFallback(
           HotkeyService.SwitchPositionId,
           currentSettings.PositionHotkeyModifiers,
           currentSettings.PositionHotkeyVirtualKey,
           HotkeyDefaults.PositionSwitchModifiers,
-          HotkeyDefaults.PositionSwitchVirtualKey,
-          (modifiers, virtualKey) =>
-          {
-            currentSettings.PositionHotkeyModifiers = modifiers;
-            currentSettings.PositionHotkeyVirtualKey = virtualKey;
-          });
+          HotkeyDefaults.PositionSwitchVirtualKey);
+
+      if (_main is not null)
+      {
+        UpdateNotice();
+      }
 
       _monitor.Start();
 
@@ -205,8 +209,6 @@ public partial class App : Application
       {
         ShowSettings();
       }
-
-      PersistSettings();
     }
     catch (Exception ex)
     {
@@ -273,27 +275,60 @@ public partial class App : Application
 
   /// <summary>
   /// Registers a saved hotkey at startup, falling back to its default when
-  /// the saved combination is taken. The fallback values are written back
-  /// to <paramref name="applyFallback"/> so settings and the UI agree with
-  /// what is actually registered.
+  /// the saved combination is taken. The fallback is for this session only:
+  /// the saved settings are never rewritten, and the user is told through
+  /// the settings notice.
   /// </summary>
   private void RegisterHotkeyWithFallback(
       int id,
       uint modifiers,
       uint virtualKey,
       uint fallbackModifiers,
-      uint fallbackVirtualKey,
-      Action<uint, uint> applyFallback)
+      uint fallbackVirtualKey)
   {
     if (_hotkey!.TryRegister(id, modifiers, virtualKey, out _))
     {
       return;
     }
 
+    var saved = HotkeyFormatter.Format(modifiers, virtualKey);
+
     if (_hotkey.TryRegister(id, fallbackModifiers, fallbackVirtualKey, out _))
     {
-      applyFallback(fallbackModifiers, fallbackVirtualKey);
+      var fallback = HotkeyFormatter.Format(fallbackModifiers, fallbackVirtualKey);
+      AppendHotkeyNotice(
+          $"The saved hotkey {saved} could not be registered. Using {fallback} for this session only; your saved settings were not changed.");
+      return;
     }
+
+    AppendHotkeyNotice($"The saved hotkey {saved} could not be registered.");
+  }
+
+  private void AppendHotkeyNotice(string message)
+  {
+    _hotkeyNotice = string.IsNullOrEmpty(_hotkeyNotice)
+        ? message
+        : _hotkeyNotice + "\n" + message;
+
+    UpdateNotice();
+  }
+
+  private void UpdateNotice()
+  {
+    var notices = new List<string>();
+
+    if (!string.IsNullOrWhiteSpace(_loadNotice))
+    {
+      notices.Add(_loadNotice!);
+    }
+
+    if (!string.IsNullOrWhiteSpace(_hotkeyNotice))
+    {
+      notices.Add(_hotkeyNotice!);
+    }
+
+    var combined = string.Join("\n", notices);
+    _main?.ShowSettingsError(combined.Length == 0 ? null : combined);
   }
 
   private void ShowSettings()
@@ -315,6 +350,7 @@ public partial class App : Application
     _activationPending = false;
     PushLastSnapshot();
     _main.ShowSettings(_settings);
+    UpdateNotice();
   }
 
   /// <summary>Double-clicking the tray icon shows the settings window, or hides it when already open.</summary>
@@ -333,6 +369,7 @@ public partial class App : Application
 
     PushLastSnapshot();
     _main.ShowSettings(_settings);
+    UpdateNotice();
   }
 
   /// <summary>
@@ -477,9 +514,11 @@ public partial class App : Application
     // binding; losing it to a crash inside the debounce window would be
     // confusing). Everything else applied live in memory above is written
     // by the coalescing timer, so a slider drag costs one file write.
-    var saved = hotkeysChanged ? PersistSettings() : true;
-
-    if (!hotkeysChanged)
+    if (hotkeysChanged)
+    {
+      PersistSettings();
+    }
+    else
     {
       QueuePersistSettings();
     }
@@ -517,10 +556,9 @@ public partial class App : Application
       _tray?.SetOverlayVisible(_overlay.IsVisible);
     }
 
-    return saved
-        ? SettingsApplyResult.Success
-        : SettingsApplyResult.WithWarning(
-            "Settings could not be saved and will only apply for this session.");
+    // The save outcome is reported by PersistSettings/QueuePersistSettings
+    // through the dedicated save-status footer, not as an apply failure.
+    return SettingsApplyResult.Success;
   }
 
   /// <summary>
@@ -554,7 +592,24 @@ public partial class App : Application
       return false;
     }
 
-    return _settingsService.Save(_settings);
+    var result = _settingsService.Save(_settings);
+
+    if (result.IsSaved)
+    {
+      _loadNotice = null;
+
+      if (!_isExiting)
+      {
+        _main?.ShowSaved();
+        UpdateNotice();
+      }
+    }
+    else if (!_isExiting)
+    {
+      _main?.ShowSaveFailed(result.Error);
+    }
+
+    return result.IsSaved;
   }
 
   private void QueuePersistSettings()
@@ -577,15 +632,16 @@ public partial class App : Application
     // colour changes) into a single trailing write.
     _persistTimer.Stop();
     _persistTimer.Start();
+
+    if (!_isExiting)
+    {
+      _main?.ShowSaving();
+    }
   }
 
   private void OnPersistTimerTick(object? sender, EventArgs e)
   {
-    if (!PersistSettings() && !_isExiting)
-    {
-      _main?.ShowSettingsError(
-          "Settings could not be saved and will only apply for this session.");
-    }
+    _ = PersistSettings();
   }
 
   private async Task RefreshStartWithWindowsAsync()
@@ -723,10 +779,7 @@ public partial class App : Application
     _settings.OverlayCustomY = y;
     _settings.OverlayCustomPositionSet = true;
 
-    if (!PersistSettings())
-    {
-      _main?.ShowSettingsError("Settings could not be saved and will only apply for this session.");
-    }
+    PersistSettings();
 
     _main?.SyncCustomPosition(x, y);
     _overlay?.ApplySettings(_settings);
@@ -799,10 +852,7 @@ public partial class App : Application
 
     _settings.MonitorDeviceName = next.DeviceName;
 
-    if (!PersistSettings())
-    {
-      _main?.ShowSettingsError("Settings could not be saved and will only apply for this session.");
-    }
+    PersistSettings();
 
     // ApplySettings lays out a visible overlay (forceLayout: true).
     _overlay.ApplySettings(_settings);
@@ -825,10 +875,7 @@ public partial class App : Application
 
     _settings.OverlayCorner = next;
 
-    if (!PersistSettings())
-    {
-      _main?.ShowSettingsError("Settings could not be saved and will only apply for this session.");
-    }
+    PersistSettings();
 
     // ApplySettings lays out a visible overlay (forceLayout: true).
     _overlay.ApplySettings(_settings);
@@ -949,7 +996,8 @@ public partial class App : Application
         FileName = executable,
         UseShellExecute = true,
         Verb = "runas",
-        Arguments = "--replace --minimized"
+        Arguments = "--replace --minimized",
+        WorkingDirectory = RuntimeFolder.DirectoryPath
       });
 
       ExitApplication();
@@ -997,7 +1045,10 @@ public partial class App : Application
     // Flush any debounced live edits before shutting down.
     try
     {
-      PersistSettings();
+      if (_persistTimer?.IsEnabled == true)
+      {
+        PersistSettings();
+      }
     }
     catch (Exception)
     {

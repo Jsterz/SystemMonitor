@@ -23,6 +23,20 @@
     <BooleanToVisibilityConverter x:Key="BoolToVis" />
     <vm:InverseBoolConverter x:Key="InverseBool" />
 
+    <Style x:Key="SaveStatusText" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="12,0,0,0" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding HasSaveError}" Value="True">
+          <Setter Property="Foreground" Value="{DynamicResource WarningBannerTextBrush}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
     <!-- Page scroll viewer with an overlaid vertical scrollbar so centred cards sit
          symmetrically inside the window (the scrollbar does not eat layout width). -->
     <Style x:Key="OverlayScrollViewer" TargetType="ScrollViewer">
@@ -781,14 +795,7 @@
                   IsTabStop="False"
                   HorizontalAlignment="Left"
                   Click="RestoreSettingsDefaults_Click" />
-          <TextBlock Grid.Column="1"
-                     Text="✓ Changes are saved automatically."
-                     FontSize="11"
-                     Foreground="{DynamicResource MutedBrush}"
-                     TextTrimming="CharacterEllipsis"
-                     HorizontalAlignment="Right"
-                     VerticalAlignment="Center"
-                     Margin="12,0,0,0" />
+          <TextBlock Grid.Column="1" Style="{StaticResource SaveStatusText}" Text="{Binding SaveStatusText}" />
         </Grid>
       </Grid>
     </Border>
@@ -1264,14 +1271,7 @@
                   IsTabStop="False"
                   HorizontalAlignment="Left"
                   Click="RestoreCustomizeDefaults_Click" />
-          <TextBlock Grid.Column="1"
-                     Text="✓ Changes are saved automatically."
-                     FontSize="11"
-                     Foreground="{DynamicResource MutedBrush}"
-                     TextTrimming="CharacterEllipsis"
-                     HorizontalAlignment="Right"
-                     VerticalAlignment="Center"
-                     Margin="12,0,0,0" />
+          <TextBlock Grid.Column="1" Style="{StaticResource SaveStatusText}" Text="{Binding SaveStatusText}" />
         </Grid>
       </Grid>
     </Border>

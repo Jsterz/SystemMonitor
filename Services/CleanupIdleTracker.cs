@@ -37,12 +37,22 @@ public sealed class CleanupIdleTracker
   private bool _stopped;
   private System.Threading.Timer? _timer;
 
-  /// <summary>Shared tracker persisted under %LOCALAPPDATA%\SystemMonitor\cleanup-idle.json.</summary>
-  public static CleanupIdleTracker Instance { get; } = new(
-      Path.Combine(
-          Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-          "SystemMonitor",
-          "cleanup-idle.json"));
+  /// <summary>Default state file: <c>cleanup-idle.json</c> in the runtime folder.</summary>
+  internal static readonly string DefaultStateFilePath =
+      RuntimeFolder.GetFilePath("cleanup-idle.json");
+
+  private static readonly string LegacyStateFilePath = Path.Combine(
+      Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+      "SystemMonitor",
+      "cleanup-idle.json");
+
+  /// <summary>
+  /// Shared tracker persisted as <c>cleanup-idle.json</c> in the runtime
+  /// folder (see <see cref="RuntimeFolder"/>), created and used there only.
+  /// A state file left in the previous per-user location is moved here on
+  /// first load (see EnsureLoadedLocked).
+  /// </summary>
+  public static CleanupIdleTracker Instance { get; } = new(DefaultStateFilePath);
 
   /// <summary>Creates a tracker backed by <paramref name="stateFilePath"/>; no I/O happens until first use.</summary>
   public CleanupIdleTracker(string stateFilePath)
@@ -343,6 +353,38 @@ public sealed class CleanupIdleTracker
     return null;
   }
 
+  /// <summary>
+  /// Moves a state file left in the previous per-user location into the
+  /// runtime folder, once. Only the shared default path migrates — a
+  /// redirected path (tests) never touches the real legacy file — and an
+  /// existing runtime file is never overwritten. Best effort: a failed
+  /// move leaves the old file untouched and loading proceeds without it.
+  /// </summary>
+  private void MigrateLegacyStateFile()
+  {
+    try
+    {
+      if (!string.Equals(_stateFilePath, DefaultStateFilePath, StringComparison.OrdinalIgnoreCase) ||
+          File.Exists(_stateFilePath) ||
+          !File.Exists(LegacyStateFilePath))
+      {
+        return;
+      }
+
+      var directory = Path.GetDirectoryName(_stateFilePath);
+      if (!string.IsNullOrEmpty(directory))
+      {
+        Directory.CreateDirectory(directory);
+      }
+
+      File.Move(LegacyStateFilePath, _stateFilePath, overwrite: false);
+    }
+    catch
+    {
+      // A failed migration leaves the old file untouched.
+    }
+  }
+
   private void EnsureLoadedLocked(DateTime nowUtc)
   {
     if (_loaded)
@@ -355,6 +397,8 @@ public sealed class CleanupIdleTracker
 
     try
     {
+      MigrateLegacyStateFile();
+
       if (!File.Exists(_stateFilePath))
       {
         return;

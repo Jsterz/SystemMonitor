@@ -73,7 +73,7 @@ public static class StartupManager
             "dotnet",
             StringComparison.OrdinalIgnoreCase))
     {
-      var assemblyPath = Path.Combine(AppContext.BaseDirectory, "SystemMonitor.dll");
+      var assemblyPath = RuntimeFolder.GetFilePath("SystemMonitor.dll");
       if (!File.Exists(assemblyPath))
       {
         throw new InvalidOperationException("The application assembly could not be located.");
